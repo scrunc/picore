@@ -1,0 +1,116 @@
+id: leviathan
+order: 160
+title: Astral Leviathan
+icon: ECHO_SHARD
+description: A luminous leviathan coils around you and breaks into a shower of stars.
+color: "#7CE6FF"
+close-up-ticks: 132
+legendary: true
+travel-cosmetic: true
+tick-interval: 3
+
+fighter:
+  spawn-beat: 0.36
+  start: [0.0, 0.0, -1.25]
+  safe: true
+  initial-pose: SNEAKING
+  stand-beat: 0.62
+  swing-on-stand: true
+  move:
+    from-beat: 0.35
+    to-beat: 0.65
+    arc-y: 0.75
+    safe: true
+
+props:
+  - beat: 0.0
+    type: BLOCK
+    material: CRYING_OBSIDIAN
+    pos: [-1.73, 0.0, -0.48]
+    size: [0.29, 0.35, 0.33]
+  - beat: 0.0
+    type: BLOCK
+    material: CRYING_OBSIDIAN
+    pos: [1.73, 0.0, -0.48]
+    size: [0.29, 0.35, 0.33]
+
+animations:
+  - id: leviathan_body
+    type: HELIX
+    spawn-beat: 0.0
+    head-material: SEA_LANTERN
+    head-size: 0.46
+    materials: [DARK_PRISMARINE, DARK_PRISMARINE, AMETHYST_BLOCK]
+    count: 18
+    size: 0.29
+    size-step: 0.009
+    arms: 1
+    y: 1.52
+    y-step: 0.0
+    y-wave-amp: 0.80
+    y-wave-freq: 1.44
+    radius: 2.0
+    radius-step: 0.023
+    z: -0.50
+    z-scale: 0.66
+    speed: 14.0
+    phase-step: 0.22
+    scatter-from: 0.80
+    scatter-rate: 5.0
+    particle: END_ROD
+    particle-every: 3
+
+cues:
+  - beat: 0.0
+    sound: BLOCK_AMETHYST_BLOCK_RESONATE
+    volume: 0.82
+    pitch: 0.59
+  - beat: 0.20
+    particle: END_ROD
+    pos: [0.0, 1.35, -0.9]
+    count: 53
+    sound: BLOCK_AMETHYST_BLOCK_CHIME
+    volume: 0.86
+    pitch: 1.35
+  - beat: 0.36
+    particle: DUST
+    pos: [0.0, 0.9, -1.25]
+    safe-pos: true
+    count: 37
+    sound: BLOCK_BEACON_POWER_SELECT
+    volume: 0.75
+    pitch: 1.24
+  - beat: 0.62
+    particles:
+      - particle: FLASH
+        pos: [0.0, 1.32, -0.56]
+        count: 1
+      - particle: END_ROD
+        target: first_ornament
+        count: 48
+    sound: ENTITY_ENDER_DRAGON_FLAP
+    volume: 0.74
+    pitch: 0.78
+  - beat: 0.80
+    particle: END_ROD
+    target: ornaments
+    count: 9
+    shatter:
+      material: AMETHYST_BLOCK
+    sound: BLOCK_AMETHYST_CLUSTER_BREAK
+    volume: 0.85
+    pitch: 0.76
+
+emitters:
+  - type: FLOOR_RING
+    from-beat: 0.80
+    to-beat: 1.0
+    interval: 3
+    particle: DUST
+    y: 0.27
+    y-grow: 0.28
+    radius: 1.0
+    radius-grow: 7.0
+    z: 0.0
+    points: 16
+    speed: 4.0

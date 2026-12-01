@@ -1,5 +1,5 @@
 name: PiCore
-version: 1.5.3
+version: 1.7.0
 main: org.illustro.picore.PiCore
 api-version: '1.21'
 # Minecraft versions this build runs on ("<min> - <max>", max may be "latest"). The release workflow copies it
@@ -8,6 +8,8 @@ api-version: '1.21'
 minecraft: "1.21.11 - latest"
 author: illustro
 description: Universal declarative GUI engine, dynamic ladders, and server core framework.
+depend:
+  - packetevents
 softdepend:
   - PlaceholderAPI
   # Optional: PiAudio streams through Simple Voice Chat when it is installed, and stays silent otherwise.
@@ -24,6 +26,28 @@ commands:
     permission: picore.admin
   primalvar:
     description: PrimalVar dynamic variable and ladder system.
-    aliases: [pv, dynvar, dv, dyn]
+    aliases: [pvar, dynvar, dv, dyn]
     permission: picore.primalvar.admin
+  effects:
+    description: Open the PiCore Effects & Entrances menu.
+    aliases: [entrances, pieffects, pientrances]
+    permission: picore.effects
+  music:
+    description: Play, stream radio/personal music, download tracks, and manage playlists via Simple Voice Chat.
+    usage: /music list | /music download <url> [id] | /music play <id|pl:name> | /music radio <id|pl:name> | /music personal <id|pl:name>
+    permission: picore.music
 
+
+permissions:
+  picore.effects:
+    description: Open the PiCore Effects & Entrances menu.
+    default: true
+  picore.music:
+    description: Use /music (list, play, personal, pause, resume, skip, stop).
+    default: true
+  picore.music.admin:
+    description: Download/remove tracks, configure YouTube cookies, play server radio, manage playlists.
+    default: op
+  picore.cinema.edit:
+    description: Save and preview cinematics from the BuildBridge client camera editor.
+    default: op

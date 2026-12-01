@@ -1,0 +1,53 @@
+id: mirror
+order: 60
+title: Mirror Break
+icon: CYAN_STAINED_GLASS
+description: Your reflection breaks through its frame.
+color: "#58E5FF"
+close-up-ticks: 0
+legendary: false
+travel-cosmetic: true
+
+fighter:
+  spawn-beat: 0.25
+  start: [0.0, 0.0, -0.85]
+  safe: true
+  initial-pose: STANDING
+  swing-at-mid: true
+  move:
+    from-beat: 0.25
+    to-beat: 0.75
+    safe: true
+  echoes:
+    spawn-beat: 0.0
+    pose: STANDING
+    swing-beat: 0.25
+    positions:
+      - [0.0, 0.0, -0.50]
+
+props:
+  - beat: 0.0
+    type: RING
+    material: SEA_LANTERN
+    count: 12
+    radius: 1.09
+    pos: [0.0, 1.07, 0.25]
+    size: [0.16, 0.16, 0.16]
+  - beat: 0.0
+    type: BLOCK
+    material: LIGHT_BLUE_STAINED_GLASS
+    pos: [0.0, 0.07, 0.25]
+    size: [1.43, 2.06, 0.055]
+
+cues:
+  - beat: 0.0
+    sound: BLOCK_AMETHYST_BLOCK_RESONATE
+    volume: 0.78
+    pitch: 1.12
+  - beat: 0.50
+    clear-group: all
+    shatter:
+      material: CYAN_STAINED_GLASS
+    sound: BLOCK_GLASS_BREAK
+    volume: 0.78
+    pitch: 1.12

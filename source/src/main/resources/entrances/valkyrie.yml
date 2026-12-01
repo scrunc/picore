@@ -1,0 +1,118 @@
+id: valkyrie
+order: 190
+title: Valkyrie Bifrost
+icon: TRIDENT
+description: A prism bridge ignites and angelic wings of light unfurl overhead.
+color: "#FFEB8C"
+close-up-ticks: 140
+legendary: true
+travel-cosmetic: true
+tick-interval: 3
+
+fighter:
+  spawn-beat: 0.36
+  start: [0.0, 0.0, -1.25]
+  safe: true
+  initial-pose: SNEAKING
+  stand-beat: 0.62
+  swing-on-stand: true
+  move:
+    from-beat: 0.35
+    to-beat: 0.65
+    safe: true
+
+props:
+  - beat: 0.0
+    type: BLOCK
+    material: PRISMARINE
+    pos: [0.0, 0.0, -1.25]
+    size: [1.4, 0.10, 0.36]
+  - beat: 0.0
+    type: BLOCK
+    material: AMETHYST_BLOCK
+    pos: [0.0, 0.04, -0.83]
+    size: [1.25, 0.10, 0.36]
+  - beat: 0.0
+    type: BLOCK
+    material: GOLD_BLOCK
+    pos: [0.0, 0.08, -0.41]
+    size: [1.10, 0.10, 0.36]
+
+animations:
+  - id: valkyrie_wings
+    type: WINGS
+    spawn-beat: 0.0
+    materials: [SEA_LANTERN, QUARTZ_BLOCK, GOLD_BLOCK]
+    count: 18
+    size: 0.30
+    size-step: 0.015
+    spread-from: 0.0
+    spread-speed: 100.0
+    split-sub-tier: false
+    x-base: 0.48
+    x-step: 0.23
+    y: 1.45
+    y-step: 0.09
+    z: -0.85
+    z-step: 0.07
+    flap-speed: 10.0
+    flap-amp: 0.22
+    burst-from: 0.80
+    burst-rate: 5.0
+    particle: END_ROD
+    particle-every: 3
+
+cues:
+  - beat: 0.0
+    sound: BLOCK_BEACON_AMBIENT
+    volume: 0.85
+    pitch: 1.25
+  - beat: 0.20
+    particle: END_ROD
+    pos: [0.0, 1.35, -0.9]
+    count: 53
+    sound: ITEM_TRIDENT_RIPTIDE_2
+    volume: 0.86
+    pitch: 1.35
+  - beat: 0.36
+    particle: DUST
+    pos: [0.0, 0.9, -1.25]
+    safe-pos: true
+    count: 37
+    sound: BLOCK_BEACON_POWER_SELECT
+    volume: 0.75
+    pitch: 1.24
+  - beat: 0.62
+    particles:
+      - particle: FLASH
+        pos: [0.0, 1.32, -0.56]
+        count: 1
+      - particle: FIREWORK
+        pos: [0.0, 1.75, -0.65]
+        count: 42
+    sound: ITEM_TRIDENT_THUNDER
+    volume: 0.72
+    pitch: 1.18
+  - beat: 0.80
+    particle: WAX_ON
+    pos: [0.0, 1.80, -0.50]
+    count: 54
+    shatter:
+      material: QUARTZ_BLOCK
+    sound: UI_TOAST_CHALLENGE_COMPLETE
+    volume: 0.80
+    pitch: 1.28
+
+emitters:
+  - type: FLOOR_RING
+    from-beat: 0.80
+    to-beat: 1.0
+    interval: 3
+    particle: DUST
+    y: 0.27
+    y-grow: 0.28
+    radius: 1.0
+    radius-grow: 7.0
+    z: 0.0
+    points: 16
+    speed: 4.0

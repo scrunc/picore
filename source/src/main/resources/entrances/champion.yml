@@ -1,0 +1,60 @@
+id: champion
+order: 70
+title: "Champion's Entrance"
+icon: GOLDEN_CHESTPLATE
+description: Walk out beside a trophy you earned in a tournament.
+color: "#FFD856"
+close-up-ticks: 0
+legendary: false
+travel-cosmetic: false
+award-label: true
+
+fighter:
+  spawn-beat: 0.25
+  start: [0.0, 0.0, -0.85]
+  safe: true
+  initial-pose: STANDING
+  swing-at-mid: true
+  move:
+    from-beat: 0.25
+    to-beat: 0.75
+    safe: true
+
+props:
+  - beat: 0.0
+    type: BLOCK
+    material: POLISHED_BLACKSTONE
+    pos: [1.05, 0.0, 0.03]
+    size: [0.62, 0.88, 0.55]
+  - beat: 0.0
+    type: BLOCK
+    material: GOLD_BLOCK
+    pos: [1.05, 0.88, 0.03]
+    size: [0.46, 0.22, 0.36]
+  - beat: 0.0
+    type: BLOCK
+    material: GOLD_BLOCK
+    pos: [1.05, 1.10, 0.03]
+    size: [0.17, 0.23, 0.16]
+  - beat: 0.0
+    type: BLOCK
+    material: GOLD_BLOCK
+    pos: [1.05, 1.33, 0.03]
+    size: [0.54, 0.28, 0.38]
+  - beat: 0.0
+    type: TEXT
+    text: "&6&l{award}"
+    pos: [0.0, 2.72, -0.32]
+
+cues:
+  - beat: 0.0
+    sound: BLOCK_BELL_RESONATE
+    volume: 0.78
+    pitch: 1.12
+  - beat: 0.50
+    particle: FIREWORK
+    pos: [1.05, 1.65, 0.03]
+    count: 36
+    sound: UI_TOAST_CHALLENGE_COMPLETE
+    volume: 0.78
+    pitch: 1.12

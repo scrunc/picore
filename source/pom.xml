@@ -6,7 +6,7 @@
 
     <groupId>org.illustro</groupId>
     <artifactId>picore</artifactId>
-    <version>1.5.3</version>
+    <version>1.7.0</version>
     <packaging>jar</packaging>
 
     <name>PiCore</name>
@@ -78,6 +78,10 @@
             <id>placeholderapi</id>
             <url>https://repo.extendedclip.com/content/repositories/placeholderapi/</url>
         </repository>
+        <repository>
+            <id>codemc-releases</id>
+            <url>https://repo.codemc.io/repository/maven-releases/</url>
+        </repository>
     </repositories>
 
     <dependencies>
@@ -85,6 +89,12 @@
             <groupId>io.papermc.paper</groupId>
             <artifactId>paper-api</artifactId>
             <version>1.21.11-R0.1-SNAPSHOT</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.github.retrooper</groupId>
+            <artifactId>packetevents-spigot</artifactId>
+            <version>2.12.1</version>
             <scope>provided</scope>
         </dependency>
         <dependency>

@@ -1,0 +1,40 @@
+id: meteor
+order: 40
+title: Meteor Landing
+icon: MAGMA_BLOCK
+description: Land in a crouch and throw shards past the lens.
+color: "#FF671D"
+close-up-ticks: 0
+legendary: false
+travel-cosmetic: true
+
+fighter:
+  spawn-beat: 0.25
+  start: [0.0, 2.5, 0.0]
+  safe: false
+  initial-pose: SNEAKING
+  stand-beat: 0.68
+  swing-on-stand: false
+  move:
+    from-beat: 0.25
+    to-beat: 0.50
+    safe: false
+
+cues:
+  - beat: 0.0
+    particle: FLAME
+    pos: [0.0, 2.75, 0.0]
+    count: 30
+    sound: ENTITY_FIREWORK_ROCKET_LAUNCH
+    volume: 0.78
+    pitch: 1.12
+  - beat: 0.50
+    teleport-fighter: [0.0, 0.0, 0.0]
+    shatter:
+      material: MAGMA_BLOCK
+    particle: CLOUD
+    pos: [0.0, 0.0, 0.0]
+    count: 28
+    sound: ENTITY_GENERIC_EXPLODE
+    volume: 0.78
+    pitch: 1.12

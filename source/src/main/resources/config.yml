@@ -9,11 +9,64 @@ modules:
   # PiAudio — locational and per-player audio streaming through Simple Voice Chat (silent without it),
   # plus the shared ffmpeg/yt-dlp locator configured under media: below.
   audio: true
+  # PiMusic — built-in /music player, downloader (yt-dlp + ffmpeg), track library and playlists
+  # powered by PiAudio (requires modules.audio: true).
+  music: true
   # PiCinematic — scripted camera shots: viewers watch from a gliding camera (seeing their own body double),
   # with titles, shake, vignette, frost and wobble effects. Used by Morphic Games' duel intros.
   cinematic: true
   # PiScreen — in-world map screens (item-frame walls) that plugins draw boards and brackets on.
   screen: true
+  # PiModels — packet-only 3D display models, animations, cues, moving entity models, and 3D buttons.
+  models: true
+  # PiPacks — small extra resource packs pushed on top of the server's main pack per player (e.g. one
+  # minigame's models) and taken off again. Settings under packs: below.
+  packs: true
+
+# PiPacks: plugins register a pack zip, PiCore hosts it and pushes it to players on request (1.20.3+ clients
+# stack several server packs; Bedrock / older clients are reported as UNSUPPORTED). Zips dropped into
+# plugins/PiCore/packs/ are registered as PiCore:<filename> (try: /picore packs send <player> PiCore:<name>).
+packs:
+  http:
+    enabled: true
+    port: 0                # a free, publicly reachable TCP port of this server (0 = no built-in host)
+    bind: "0.0.0.0"
+    public-url: ""         # what players' clients download from, e.g. "http://1.2.3.4:25570"; blank = http://<server-ip>:<port>
+    threads: 2
+    max-pack-mb: 8
+  prompt: ""               # line shown on the pack prompt; blank = none
+  timeout-seconds: 45      # no answer from the client in this time = TIMEOUT
+
+# PiModels optimization & safety settings (also editable live via /picore settings)
+models:
+  tracker:
+    render-distance: 48
+    interval-ticks: 10
+  lod:
+    enabled: true
+    full-detail-distance: 16.0
+    far-distance: 32.0
+    reduced-interval-ticks: 8
+    distant-snap-millis: 1000
+  packets:
+    bundle-enabled: true
+    max-per-player-per-tick: 320
+    critical-content-bypass: true
+  culling:
+    bake-origin: true
+    auto-distance-culling: true
+    transform-epsilon: 0.0001
+  animation:
+    adaptive-cadence: true
+  quality:
+    default-tier: HIGH
+    enforce-display-caps: false
+    exempt-text-displays: true
+    exempt-moving-models: true
+    high-max-displays: 1000
+    medium-max-displays: 450
+    low-max-displays: 220
+    minimal-max-displays: 100
 
 # Shared media binaries for plugins that decode or download audio. Drop `ffmpeg` (and `yt-dlp`, for
 # downloads) into plugins/PiCore/bin/. On Windows the `.exe` suffix is found automatically. Both are
@@ -22,6 +75,19 @@ media:
   bin-dir: ""        # blank = plugins/PiCore/bin
   ffmpeg-path: ""    # blank = <bin-dir>/ffmpeg
   ytdlp-path: ""     # blank = <bin-dir>/yt-dlp
+
+# Built-in /music library and Simple Voice Chat playback (powered by PiAudio + media above).
+music:
+  auto-download-tools: true  # auto-fetch missing ffmpeg, yt-dlp, and deno from GitHub into bin-dir
+  bin-dir: ""                # optional override; blank reuses media.bin-dir (plugins/PiCore/bin)
+  ffmpeg-path: ""       # optional override; blank reuses media.ffmpeg-path
+  ytdlp-path: ""        # optional override; blank reuses media.ytdlp-path
+  cookies-file: ""      # e.g. "cookies.txt" (also auto-detected in plugins/PiCore/cookies.txt)
+  ytdlp-extra-args: []  # e.g. ["--extractor-args", "youtube:player_client=default,web_safari,android"]
+  opus-bitrate: "96k"
+  command-distance: 48.0
+  max-playlist-tracks: 50    # safety cap on /music download <playlist> (append "all" to override)
+  config-tracks: {}     # id: "<url or relative path>" auto-imported on enable/reload
 
 updater:
   # Automatically check for PiCore updates on startup

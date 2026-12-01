@@ -1,0 +1,122 @@
+id: solar
+order: 150
+title: Solar Coronation
+icon: SUNFLOWER
+description: A sun opens into a cathedral of gold. Its rays assemble into a crown.
+color: "#FFB837"
+close-up-ticks: 124
+legendary: true
+travel-cosmetic: true
+tick-interval: 3
+
+fighter:
+  spawn-beat: 0.36
+  start: [0.0, 0.0, -1.25]
+  safe: true
+  initial-pose: SNEAKING
+  stand-beat: 0.62
+  swing-on-stand: true
+  move:
+    from-beat: 0.35
+    to-beat: 0.65
+    safe: true
+
+props:
+  - beat: 0.0
+    type: BLOCK
+    material: CHISELED_QUARTZ_BLOCK
+    pos: [-1.98, 0.0, -0.9]
+    size: [0.33, 1.76, 0.37]
+  - beat: 0.0
+    type: BLOCK
+    material: GOLD_BLOCK
+    pos: [-1.98, 1.76, -0.9]
+    size: [0.49, 0.13, 0.51]
+  - beat: 0.0
+    type: BLOCK
+    material: CHISELED_QUARTZ_BLOCK
+    pos: [1.98, 0.0, -0.9]
+    size: [0.33, 1.76, 0.37]
+  - beat: 0.0
+    type: BLOCK
+    material: GOLD_BLOCK
+    pos: [1.98, 1.76, -0.9]
+    size: [0.49, 0.13, 0.51]
+
+animations:
+  - id: solar_rays
+    type: DUAL_ORBIT
+    spawn-beat: 0.0
+    materials: [SHROOMLIGHT, GOLD_BLOCK, GOLD_BLOCK, GOLD_BLOCK]
+    sizes: [0.24, 0.16]
+    count: 20
+    outer-count: 12
+    y: 1.60
+    radius: 1.56
+    inner-radius: 0.89
+    z: -1.11
+    inner-z: -0.83
+    speed: 8.0
+    inner-speed: -11.0
+    radius-ramp-speed: 5.0
+    particle: FLAME
+    particle-every: 4
+
+cues:
+  - beat: 0.0
+    sound: BLOCK_BEACON_ACTIVATE
+    volume: 0.85
+    pitch: 0.63
+  - beat: 0.20
+    particle: FLAME
+    pos: [0.0, 1.35, -0.9]
+    count: 53
+    sound: BLOCK_AMETHYST_BLOCK_CHIME
+    volume: 0.86
+    pitch: 1.35
+  - beat: 0.36
+    particle: DUST
+    pos: [0.0, 0.9, -1.25]
+    safe-pos: true
+    count: 37
+    sound: BLOCK_BEACON_POWER_SELECT
+    volume: 0.75
+    pitch: 1.24
+  - beat: 0.62
+    particle: FLASH
+    pos: [0.0, 1.32, -0.56]
+    count: 1
+    props:
+      - { type: BLOCK, material: GOLD_BLOCK, pos: [-0.68, 2.12, -0.10], size: [0.16, 0.32, 0.16] }
+      - { type: BLOCK, material: SHROOMLIGHT, pos: [-0.51, 2.12, -0.10], size: [0.16, 0.15, 0.16] }
+      - { type: BLOCK, material: GOLD_BLOCK, pos: [-0.34, 2.12, -0.10], size: [0.16, 0.32, 0.16] }
+      - { type: BLOCK, material: SHROOMLIGHT, pos: [-0.17, 2.12, -0.10], size: [0.16, 0.15, 0.16] }
+      - { type: BLOCK, material: GOLD_BLOCK, pos: [0.0, 2.12, -0.10], size: [0.16, 0.32, 0.16] }
+      - { type: BLOCK, material: SHROOMLIGHT, pos: [0.17, 2.12, -0.10], size: [0.16, 0.15, 0.16] }
+      - { type: BLOCK, material: GOLD_BLOCK, pos: [0.34, 2.12, -0.10], size: [0.16, 0.32, 0.16] }
+      - { type: BLOCK, material: SHROOMLIGHT, pos: [0.51, 2.12, -0.10], size: [0.16, 0.15, 0.16] }
+      - { type: BLOCK, material: GOLD_BLOCK, pos: [0.68, 2.12, -0.10], size: [0.16, 0.32, 0.16] }
+    sound: ITEM_GOAT_HORN_SOUND_0
+    volume: 0.72
+    pitch: 1.22
+  - beat: 0.80
+    particle: FIREWORK
+    pos: [0.0, 2.16, -0.40]
+    count: 76
+    sound: UI_TOAST_CHALLENGE_COMPLETE
+    volume: 0.75
+    pitch: 1.15
+
+emitters:
+  - type: FLOOR_RING
+    from-beat: 0.80
+    to-beat: 1.0
+    interval: 3
+    particle: DUST
+    y: 0.27
+    y-grow: 0.28
+    radius: 1.0
+    radius-grow: 7.0
+    z: 0.0
+    points: 16
+    speed: 4.0

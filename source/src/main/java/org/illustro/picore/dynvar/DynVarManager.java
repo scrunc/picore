@@ -397,6 +397,56 @@ public class DynVarManager {
         return false;
     }
 
+    public synchronized int getStaticInt(String name) {
+        String val = getStaticValue(name);
+        if (val == null) return 0;
+        try {
+            return (int) Math.floor(Double.parseDouble(val.trim()));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    public synchronized boolean tryTakeStatic(String name, int amount) {
+        if (amount <= 0) return true;
+        StaticVar var = getStaticVar(name);
+        if (var == null || !var.isGlobal()) return false;
+        int current = getStaticInt(name);
+        if (current < amount) return false;
+        var.setGlobalValue(String.valueOf(current - amount));
+        saveVariableConfig();
+        return true;
+    }
+
+    public synchronized boolean mathStaticValue(String name, String op, double operand, Double min, Double max) {
+        if (name == null || op == null) return false;
+        StaticVar var = getStaticVar(name);
+        if (var == null || !var.isGlobal()) return false;
+        double current;
+        try {
+            current = Double.parseDouble(var.getGlobalValue().trim());
+        } catch (NumberFormatException e) {
+            current = 0.0;
+        }
+
+        double result = switch (op.toLowerCase(Locale.ROOT)) {
+            case "+", "add" -> current + operand;
+            case "-", "sub" -> current - operand;
+            case "*", "mul" -> current * operand;
+            case "/", "div" -> operand == 0 ? current : current / operand;
+            case "%", "mod" -> operand == 0 ? current : current % operand;
+            default -> current;
+        };
+
+        if (min != null) result = Math.max(min, result);
+        if (max != null) result = Math.min(max, result);
+
+        String finalVal = (result == (long) result) ? String.valueOf((long) result) : String.valueOf(result);
+        var.setGlobalValue(finalVal);
+        saveVariableConfig();
+        return true;
+    }
+
     public String getPlayerValue(UUID uuid, String name) {
         if (uuid == null || name == null) return "none";
         String key = normalizeKey(name);
@@ -440,6 +490,17 @@ public class DynVarManager {
 
         String finalVal = (result == (long) result) ? String.valueOf((long) result) : String.valueOf(result);
         setPlayerValue(uuid, name, finalVal);
+        return true;
+    }
+
+    public synchronized boolean ensureGlobalStatic(String name, String defaultValue, boolean save) {
+        if (name == null || name.isBlank()) return false;
+        String key = normalizeKey(name);
+        if (statics.containsKey(key)) return false;
+        StaticVar var = new StaticVar(key, StaticVar.Scope.GLOBAL, defaultValue);
+        var.setGlobalValue(defaultValue);
+        statics.put(key, var);
+        if (save) saveVariableConfig();
         return true;
     }
 

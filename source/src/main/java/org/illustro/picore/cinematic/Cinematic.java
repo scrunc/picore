@@ -1,6 +1,8 @@
 package org.illustro.picore.cinematic;
 
 import org.bukkit.Location;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
@@ -8,10 +10,11 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 
 /**
- * One camera shot: a start pose, keyframes the camera glides through (each with its own travel time and
- * easing), and effects pinned to ticks on the timeline. Immutable once built; play it with {@link PiCinematic}.
+ * One camera shot: a start pose, keyframes the camera glides through (each with its own travel time and easing),
+ * and effects pinned to ticks on the timeline. Immutable once built; play it with {@link PiCinematic}.
  *
  * <pre>{@code
  * Cinematic shot = Cinematic.builder(sky)
@@ -22,6 +25,11 @@ import java.util.TreeMap;
  *         .now(CinematicEffect.shake(10, 0.15))
  *         .build();
  * }</pre>
+ *
+ * <p><b>Path (v2):</b> with {@link Builder#smooth(boolean) smooth} on (the default) the camera flies ONE curve through
+ * every keyframe (Catmull-Rom on position, unwrapped yaw and pitch) instead of straight lines with a kink at each key;
+ * holds stay perfectly still and cuts stay cuts. {@link Builder#track} follows a moving entity, and
+ * {@link Builder#lookAt} keeps the camera aimed at something while it moves.
  */
 public final class Cinematic {
 
@@ -39,24 +47,44 @@ public final class Cinematic {
         }
     }
 
-    private record Key(Location pose, int ticks, Ease ease) { }
+    /** A segment: glide to {@code pose} (or follow {@code follow} + {@code offset}) over {@code ticks}. */
+    private record Key(Location pose, int ticks, Ease ease, Entity follow, Vector offset) {
+        boolean dynamic() { return follow != null; }
+    }
 
+    private final String name;
     private final Location start;
     private final List<Key> keys;
+    private final double[] yaw;                                   // unwrapped yaw of start + every static key
     private final Map<Integer, List<CinematicEffect>> effects;
+    private final TreeMap<Integer, Supplier<Location>> aims;      // from tick -> aim target (null = stop aiming)
     private final int length;
-    private final boolean bodyDouble;
+    private final boolean bodyDouble, smooth, skippable;
+    private final List<CinematicActor> actors;
 
     private Cinematic(Builder b) {
+        this.name = b.name;
         this.start = b.start.clone();
         this.keys = List.copyOf(b.keys);
         TreeMap<Integer, List<CinematicEffect>> fx = new TreeMap<>();
         b.effects.forEach((k, v) -> fx.put(k, List.copyOf(v)));
         this.effects = Collections.unmodifiableMap(fx);
+        this.aims = new TreeMap<>(b.aims);
         int len = b.cursor;
         for (int t : fx.keySet()) len = Math.max(len, t);
+        for (CinematicActor a : b.actors) len = Math.max(len, a.end());
         this.length = len;
+        this.actors = List.copyOf(b.actors);
         this.bodyDouble = b.bodyDouble;
+        this.smooth = b.smooth;
+        this.skippable = b.skippable;
+        yaw = new double[keys.size() + 1];
+        yaw[0] = start.getYaw();
+        for (int i = 0; i < keys.size(); i++) {
+            Location p = keys.get(i).pose;
+            float from = (float) (i == 0 ? start.getYaw() : keys.get(i - 1).pose == null ? yaw[i] : keys.get(i - 1).pose.getYaw());
+            yaw[i + 1] = yaw[i] + (p == null ? 0 : shortest(from, p.getYaw()));
+        }
     }
 
     public static Builder builder(Location start) { return new Builder(start); }
@@ -69,6 +97,9 @@ public final class Cinematic {
         return l;
     }
 
+    /** Name given by the builder (saved cinematics: their id), or null. */
+    public String name() { return name; }
+
     /** Total ticks, including effects scheduled past the last keyframe. */
     public int length() { return length; }
 
@@ -77,46 +108,131 @@ public final class Cinematic {
     /** Viewers who are not already spectators leave a skinned stand-in where they stood. */
     public boolean bodyDouble() { return bodyDouble; }
 
+    /** Viewers may sneak to leave it early. */
+    public boolean skippable() { return skippable; }
+
+    /** Fake players acting in the shot (only its viewers see them). */
+    public List<CinematicActor> actors() { return actors; }
+
     List<CinematicEffect> effectsAt(int tick) { return effects.getOrDefault(tick, List.of()); }
 
-    /** The camera pose at {@code tick} (clamped to the last keyframe). */
+    /** Every static camera position (start + keys) - for preloading the chunks along the path. */
+    List<Location> staticPoses() {
+        List<Location> out = new ArrayList<>();
+        out.add(start.clone());
+        for (Key k : keys) if (k.pose != null) out.add(k.pose.clone());
+        return out;
+    }
+
+    // ================================================================= the path
+
+    /** The camera pose at {@code tick} (clamped to the end of the path). */
     public Location poseAt(int tick) {
-        Location from = start;
+        Location pose = pathAt(tick);
+        var aim = aims.floorEntry(tick);
+        if (aim != null && aim.getValue() != null) {
+            Location target = aim.getValue().get();
+            if (target != null && target.getWorld() != null && target.getWorld().equals(pose.getWorld())) pose = look(pose, target);
+        }
+        return pose;
+    }
+
+    private Location pathAt(int tick) {
         int t = tick;
-        for (Key k : keys) {
+        for (int i = 0; i < keys.size(); i++) {
+            Key k = keys.get(i);
             if (t <= k.ticks) {
                 double f = k.ticks <= 0 ? 1 : k.ease.apply(Math.max(0, Math.min(1, t / (double) k.ticks)));
-                return lerp(from, k.pose, f);
+                return segment(i, f);
             }
             t -= k.ticks;
-            from = k.pose;
         }
-        return from.clone();
+        return keys.isEmpty() ? start.clone() : end(keys.size() - 1);
     }
+
+    /** Where segment {@code i} ends (a followed entity's pose is live). */
+    private Location end(int i) {
+        Key k = keys.get(i);
+        return k.dynamic() ? followPose(k) : k.pose.clone();
+    }
+
+    private Location from(int i) { return i == 0 ? start.clone() : end(i - 1); }
+
+    private static Location followPose(Key k) {
+        Location at = k.follow.getLocation();
+        Location eye = k.follow instanceof LivingEntity le ? le.getEyeLocation() : at;
+        Location cam = at.clone().add(k.offset);
+        return look(cam, eye);
+    }
+
+    private Location segment(int i, double f) {
+        Key k = keys.get(i);
+        Location a = from(i);
+        if (k.dynamic()) {                                         // follow: glide in from the last pose, then stick
+            Location b = followPose(k);
+            return k.ticks <= 0 ? b : lerp(a, b, Math.min(1, f * 4));
+        }
+        Location b = k.pose;
+        if (!smooth || same(a, b) || (i > 0 && keys.get(i - 1).dynamic())) return lerp(a, b, f);
+        // Catmull-Rom through the neighbours; a neighbour across a cut / hold / follow is replaced by the endpoint
+        Location p0 = usable(i - 1) ? from(i - 1) : a, p3 = usable(i + 1) ? keys.get(i + 1).pose : b;
+        double y0 = usable(i - 1) ? yaw[i - 1] : yaw[i], y1 = yaw[i], y2 = yaw[i + 1], y3 = usable(i + 1) ? yaw[i + 2] : yaw[i + 1];
+        Location l = a.clone();
+        l.setX(cr(p0.getX(), a.getX(), b.getX(), p3.getX(), f));
+        l.setY(cr(p0.getY(), a.getY(), b.getY(), p3.getY(), f));
+        l.setZ(cr(p0.getZ(), a.getZ(), b.getZ(), p3.getZ(), f));
+        l.setYaw((float) cr(y0, y1, y2, y3, f));
+        l.setPitch((float) Math.max(-90, Math.min(90, cr(p0.getPitch(), a.getPitch(), b.getPitch(), p3.getPitch(), f))));
+        return l;
+    }
+
+    /** May segment {@code j} lend its far point as a spline neighbour? (exists, moves, isn't a cut or a follow) */
+    private boolean usable(int j) {
+        if (j < 0 || j >= keys.size()) return false;
+        Key k = keys.get(j);
+        if (k.dynamic() || k.ticks <= 0) return false;
+        Location a = j == 0 ? start : keys.get(j - 1).pose;
+        return a != null && !same(a, k.pose);
+    }
+
+    private static double cr(double p0, double p1, double p2, double p3, double t) {
+        double t2 = t * t, t3 = t2 * t;
+        return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+    }
+
+    private static boolean same(Location a, Location b) {
+        return a.distanceSquared(b) < 1e-6 && Math.abs(shortest(a.getYaw(), b.getYaw())) < 1e-3 && Math.abs(a.getPitch() - b.getPitch()) < 1e-3;
+    }
+
+    private static double shortest(float a, float b) { return ((b - a) % 360 + 540) % 360 - 180; }
 
     private static Location lerp(Location a, Location b, double f) {
         Location l = a.clone();
         l.setX(a.getX() + (b.getX() - a.getX()) * f);
         l.setY(a.getY() + (b.getY() - a.getY()) * f);
         l.setZ(a.getZ() + (b.getZ() - a.getZ()) * f);
-        float dy = ((b.getYaw() - a.getYaw()) % 360 + 540) % 360 - 180;      // shortest way round
-        l.setYaw((float) (a.getYaw() + dy * f));
+        l.setYaw((float) (a.getYaw() + shortest(a.getYaw(), b.getYaw()) * f));
         l.setPitch((float) (a.getPitch() + (b.getPitch() - a.getPitch()) * f));
         return l;
     }
+
+    // ================================================================= building
 
     public static final class Builder {
         private final Location start;
         private final List<Key> keys = new ArrayList<>();
         private final Map<Integer, List<CinematicEffect>> effects = new TreeMap<>();
+        private final TreeMap<Integer, Supplier<Location>> aims = new TreeMap<>();
+        private final List<CinematicActor> actors = new ArrayList<>();
         private int cursor;
-        private boolean bodyDouble = true;
+        private boolean bodyDouble = true, smooth = true, skippable;
+        private String name;
 
         private Builder(Location start) { this.start = start.clone(); }
 
         /** Glide to {@code pose} over {@code ticks}, eased. */
         public Builder to(Location pose, int ticks, Ease ease) {
-            keys.add(new Key(pose.clone(), Math.max(0, ticks), ease));
+            keys.add(new Key(pose.clone(), Math.max(0, ticks), ease, null, null));
             cursor += Math.max(0, ticks);
             return this;
         }
@@ -128,9 +244,23 @@ public final class Cinematic {
 
         /** Stay on the current pose for {@code ticks}. */
         public Builder hold(int ticks) {
-            Location last = keys.isEmpty() ? start : keys.get(keys.size() - 1).pose;
+            Location last = start;
+            for (int i = keys.size() - 1; i >= 0; i--) if (keys.get(i).pose != null) { last = keys.get(i).pose; break; }
             return to(last, ticks, Ease.LINEAR);
         }
+
+        /** Follow {@code entity} for {@code ticks}: camera at its feet + {@code offset}, looking at its eyes (live). */
+        public Builder track(Entity entity, Vector offset, int ticks) {
+            keys.add(new Key(null, Math.max(0, ticks), Ease.LINEAR, entity, offset.clone()));
+            cursor += Math.max(0, ticks);
+            return this;
+        }
+
+        /** From here on the camera keeps looking at {@code target} (re-read every tick); null stops aiming. */
+        public Builder lookAt(Supplier<Location> target) { aims.put(cursor, target); return this; }
+
+        /** Aim at a fixed point from here on. */
+        public Builder lookAt(Location target) { Location t = target.clone(); return lookAt(() -> t); }
 
         /** Fire {@code effect} at an absolute tick. */
         public Builder at(int tick, CinematicEffect effect) {
@@ -145,6 +275,17 @@ public final class Cinematic {
         public int cursor() { return cursor; }
 
         public Builder bodyDouble(boolean on) { this.bodyDouble = on; return this; }
+
+        /** One curve through every keyframe (default) or straight lines between them. */
+        public Builder smooth(boolean on) { this.smooth = on; return this; }
+
+        /** Viewers may sneak to leave early. */
+        public Builder skippable(boolean on) { this.skippable = on; return this; }
+
+        public Builder name(String n) { this.name = n; return this; }
+
+        /** A fake player acting in the shot. */
+        public Builder actor(CinematicActor a) { actors.add(a); return this; }
 
         public Cinematic build() { return new Cinematic(this); }
     }

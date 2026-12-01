@@ -1,0 +1,106 @@
+id: chrono
+order: 170
+title: Chrono Sovereign
+icon: CLOCK
+description: Interlocking copper gears stop time before the clock face shatters.
+color: "#63FFBF"
+close-up-ticks: 144
+legendary: true
+travel-cosmetic: true
+tick-interval: 3
+
+fighter:
+  spawn-beat: 0.36
+  start: [0.0, 0.0, -1.25]
+  safe: true
+  initial-pose: SNEAKING
+  stand-beat: 0.62
+  swing-on-stand: true
+  move:
+    from-beat: 0.35
+    to-beat: 0.65
+    safe: true
+
+props:
+  - beat: 0.0
+    type: BLOCK
+    material: CHISELED_TUFF
+    pos: [0.0, 0.0, -1.08]
+    size: [2.4, 0.17, 0.43]
+
+animations:
+  - id: clockwork
+    type: GEARS
+    spawn-beat: 0.0
+    materials: [WAXED_OXIDIZED_COPPER, WAXED_CUT_COPPER, WAXED_CUT_COPPER]
+    sizes: [0.27, 0.17]
+    count: 24
+    gear-offset-x: 1.02
+    gear-radius: 0.81
+    y: 1.65
+    z: -0.82
+    speed: 9.0
+    stop-beat: 0.62
+    reverse-beat: 0.76
+    scatter-from: 0.80
+    scatter-rate: 5.0
+    pendulum-material: GOLD_BLOCK
+    pendulum-size: 0.30
+    pendulum-y: 0.78
+    pendulum-y-amp: 0.30
+    pendulum-x-amp: 0.58
+    pendulum-z: -0.91
+    particle: ELECTRIC_SPARK
+    particle-every: 4
+
+cues:
+  - beat: 0.0
+    sound: BLOCK_BELL_RESONATE
+    volume: 0.75
+    pitch: 0.62
+  - beat: 0.20
+    particle: ELECTRIC_SPARK
+    pos: [0.0, 1.35, -0.9]
+    count: 53
+    sound: BLOCK_IRON_TRAPDOOR_OPEN
+    volume: 0.86
+    pitch: 1.35
+  - beat: 0.36
+    particle: DUST
+    pos: [0.0, 0.9, -1.25]
+    safe-pos: true
+    count: 37
+    sound: BLOCK_BEACON_POWER_SELECT
+    volume: 0.75
+    pitch: 1.24
+  - beat: 0.62
+    particle: FLASH
+    pos: [0.0, 1.32, -0.56]
+    count: 1
+    sound: BLOCK_IRON_TRAPDOOR_CLOSE
+    volume: 0.83
+    pitch: 0.72
+  - beat: 0.80
+    shatter:
+      material: OXIDIZED_COPPER
+    sounds:
+      - sound: BLOCK_BELL_USE
+        volume: 0.80
+        pitch: 0.89
+      - sound: BLOCK_GLASS_BREAK
+        volume: 0.70
+        pitch: 1.14
+
+emitters:
+  - type: FLOOR_RING
+    from-beat: 0.80
+    to-beat: 1.0
+    interval: 3
+    particle: DUST
+    y: 0.27
+    y-grow: 0.28
+    radius: 1.0
+    radius-grow: 7.0
+    z: 0.0
+    points: 16
+    speed: 4.0

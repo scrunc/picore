@@ -1,0 +1,16 @@
+id: classic
+order: 0
+title: Classic
+icon: IRON_SWORD
+description: Use the standard versus shot.
+color: "#FFFFFF"
+close-up-ticks: 0
+legendary: false
+travel-cosmetic: false
+classic-mode: true
+
+fighter:
+  spawn-beat: 0.0
+  start: [0.0, 0.0, 0.0]
+  safe: false
+  initial-pose: STANDING

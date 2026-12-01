@@ -1,0 +1,99 @@
+id: celestial
+order: 110
+title: Celestial Descent
+icon: NETHER_STAR
+description: Descend through a rotating constellation and land in a starburst.
+color: "#FEE282"
+close-up-ticks: 100
+legendary: false
+travel-cosmetic: true
+tick-interval: 4
+
+fighter:
+  spawn-beat: 0.36
+  start: [0.0, 2.55, -0.24]
+  safe: false
+  initial-pose: SNEAKING
+  stand-beat: 0.58
+  swing-on-stand: true
+  move:
+    from-beat: 0.36
+    to-beat: 0.67
+    safe: false
+
+props:
+  - beat: 0.0
+    type: BLOCK
+    material: SEA_LANTERN
+    pos: [0.0, 2.5, -0.83]
+    size: [0.62, 0.62, 0.25]
+
+animations:
+  - id: constellation
+    type: ORBIT
+    spawn-beat: 0.0
+    materials: [END_ROD]
+    count: 12
+    size: 0.22
+    y: 1.61
+    radius: 1.37
+    z: -0.62
+    tilt: 0.68
+    speed: 1.4
+
+cues:
+  - beat: 0.0
+    sound: BLOCK_AMETHYST_BLOCK_RESONATE
+    volume: 0.85
+    pitch: 0.61
+  - beat: 0.18
+    particle: END_ROD
+    pos: [0.0, 2.36, -0.67]
+    count: 45
+    sound: BLOCK_BEACON_ACTIVATE
+    volume: 0.82
+    pitch: 1.16
+  - beat: 0.58
+    particle: END_ROD
+    pos: [0.0, 0.25, -0.09]
+    count: 66
+    sound: BLOCK_AMETHYST_CLUSTER_BREAK
+    volume: 0.83
+    pitch: 0.84
+  - beat: 0.79
+    particle: FIREWORK
+    pos: [0.0, 1.15, -0.42]
+    count: 53
+    particle-rings:
+      - particle: DUST
+        y: 1.29
+        radius: 1.85
+        z: -0.29
+        points: 20
+    sound: UI_TOAST_CHALLENGE_COMPLETE
+    volume: 0.80
+    pitch: 1.02
+
+emitters:
+  - type: RING
+    from-beat: 0.0
+    to-beat: 1.0
+    interval: 4
+    particle: END_ROD
+    y: 1.62
+    radius: 1.38
+    z: -0.63
+    points: 9
+    speed: 9.0
+  - type: RING
+    from-beat: 0.79
+    to-beat: 1.0
+    interval: 4
+    particle: DUST
+    y: 0.6
+    y-grow: 3.0
+    radius: 1.1
+    radius-grow: 4.0
+    z: -0.45
+    points: 13
+    speed: 6.283

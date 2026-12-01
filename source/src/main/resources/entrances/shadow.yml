@@ -1,0 +1,48 @@
+id: shadow
+order: 20
+title: Shadow Arrival
+icon: CRYING_OBSIDIAN
+description: Three doubles emerge from a rift. Two dissolve.
+color: "#9C4BFF"
+close-up-ticks: 0
+legendary: false
+travel-cosmetic: true
+
+fighter:
+  spawn-beat: 0.25
+  start: [0.0, 0.0, -0.85]
+  safe: true
+  initial-pose: STANDING
+  swing-at-mid: true
+  move:
+    from-beat: 0.25
+    to-beat: 0.75
+    safe: true
+  echoes:
+    spawn-beat: 0.0
+    pose: STANDING
+    clear-beat: 0.50
+    clear-particle: PORTAL
+    clear-count: 30
+    positions:
+      - [-0.78, 0.0, -0.62]
+      - [0.78, 0.0, -0.62]
+
+props:
+  - beat: 0.0
+    type: RING
+    material: CRYING_OBSIDIAN
+    count: 10
+    radius: 1.05
+    pos: [0.0, 1.0, -0.4]
+    size: [0.22, 0.22, 0.22]
+
+cues:
+  - beat: 0.0
+    sound: ENTITY_ENDERMAN_TELEPORT
+    volume: 0.78
+    pitch: 1.12
+  - beat: 0.50
+    sound: ENTITY_ENDERMAN_TELEPORT
+    volume: 0.78
+    pitch: 1.12

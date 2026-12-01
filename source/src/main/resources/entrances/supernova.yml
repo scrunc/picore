@@ -1,0 +1,100 @@
+id: supernova
+order: 200
+title: Crimson Supernova
+icon: FIRE_CHARGE
+description: Collapsing rings of starfire implode into a blinding crimson detonation.
+color: "#FF485F"
+close-up-ticks: 148
+legendary: true
+travel-cosmetic: true
+tick-interval: 3
+
+fighter:
+  spawn-beat: 0.36
+  start: [0.0, 0.0, -1.25]
+  safe: true
+  initial-pose: SNEAKING
+  stand-beat: 0.62
+  swing-on-stand: true
+  move:
+    from-beat: 0.35
+    to-beat: 0.65
+    safe: true
+
+animations:
+  - id: accretion_rings
+    type: IMPLODE
+    spawn-beat: 0.0
+    core-material: MAGMA_BLOCK
+    core-size: 0.42
+    materials: [ORANGE_STAINED_GLASS, RED_STAINED_GLASS, ORANGE_STAINED_GLASS, GLOWSTONE]
+    sizes: [0.17, 0.17, 0.25]
+    count: 20
+    radius: 1.85
+    y: 1.55
+    z: -0.65
+    z-scale: 0.72
+    pivot-beat: 0.62
+    min-scale: 0.32
+    expand-rate: 2.4
+    tilt-a: 0.55
+    tilt-b: -0.55
+    speed-a: 13.0
+    speed-b: -10.0
+    particle: FLAME
+    particle-every: 4
+
+cues:
+  - beat: 0.0
+    sound: BLOCK_RESPAWN_ANCHOR_CHARGE
+    volume: 0.85
+    pitch: 0.55
+  - beat: 0.20
+    particle: FLAME
+    pos: [0.0, 1.35, -0.9]
+    count: 53
+    sound: ENTITY_BLAZE_AMBIENT
+    volume: 0.86
+    pitch: 1.35
+  - beat: 0.36
+    particle: DUST
+    pos: [0.0, 0.9, -1.25]
+    safe-pos: true
+    count: 37
+    sound: BLOCK_BEACON_POWER_SELECT
+    volume: 0.75
+    pitch: 1.24
+  - beat: 0.62
+    particles:
+      - particle: FLASH
+        pos: [0.0, 1.32, -0.56]
+        count: 1
+      - particle: LAVA
+        pos: [0.0, 1.55, -0.60]
+        count: 38
+    sound: ENTITY_GENERIC_EXPLODE
+    volume: 0.75
+    pitch: 0.85
+  - beat: 0.80
+    particle: FLAME
+    pos: [0.0, 1.55, -0.55]
+    count: 80
+    shatter:
+      material: MAGMA_BLOCK
+    sound: ENTITY_FIREWORK_ROCKET_LARGE_BLAST
+    volume: 0.85
+    pitch: 0.95
+
+emitters:
+  - type: FLOOR_RING
+    from-beat: 0.80
+    to-beat: 1.0
+    interval: 3
+    particle: DUST
+    y: 0.27
+    y-grow: 0.28
+    radius: 1.0
+    radius-grow: 7.0
+    z: 0.0
+    points: 16
+    speed: 4.0

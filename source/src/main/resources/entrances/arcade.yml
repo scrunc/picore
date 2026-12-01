@@ -1,0 +1,54 @@
+id: arcade
+order: 50
+title: Arcade Lock-In
+icon: JUKEBOX
+description: The selection screen locks onto your fighter.
+color: "#2FFFB2"
+close-up-ticks: 0
+legendary: false
+travel-cosmetic: true
+
+fighter:
+  spawn-beat: 0.25
+  start: [0.0, 0.0, -0.85]
+  safe: true
+  initial-pose: STANDING
+  swing-at-mid: true
+  move:
+    from-beat: 0.25
+    to-beat: 0.75
+    safe: true
+
+props:
+  - beat: 0.0
+    type: RING
+    material: LIME_STAINED_GLASS
+    count: 12
+    radius: 1.13
+    pos: [0.0, 1.05, -0.05]
+    size: [0.16, 0.16, 0.16]
+  - beat: 0.0
+    type: TEXT
+    text: "&a&lSELECT FIGHTER"
+    pos: [0.0, 2.55, 0.02]
+  - beat: 0.0
+    type: TEXT
+    text: "&7◀ &8■ &7■ &8■ &7▶"
+    pos: [0.0, 2.11, 0.02]
+
+cues:
+  - beat: 0.0
+    sound: BLOCK_NOTE_BLOCK_BIT
+    volume: 0.78
+    pitch: 1.12
+  - beat: 0.50
+    props:
+      - type: TEXT
+        text: "&a&lLOCKED IN"
+        pos: [0.0, 1.94, 0.67]
+    particle: ELECTRIC_SPARK
+    pos: [0.0, 1.2, -0.24]
+    count: 28
+    sound: BLOCK_NOTE_BLOCK_PLING
+    volume: 0.78
+    pitch: 1.12

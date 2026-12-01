@@ -266,27 +266,37 @@ public class DynVarCommand implements CommandExecutor, TabCompleter {
 
         // 7. MATH
         if (sub.equals("math")) {
+            // /dynvar math static <var> <+|*|-|/|%> <operand> [min:X] [max:X]
             // /dynvar math player <player> <var> <+|*|-|/|%> <operand> [min:X] [max:X]
-            if (args.length < 6 || !args[1].equalsIgnoreCase("player")) {
+            if (args.length < 5) {
+                msg(sender, "&cUsage: /" + label + " math static <var> <+|-|*|/|%> <value> [min:X] [max:X]");
                 msg(sender, "&cUsage: /" + label + " math player <player> <var> <+|-|*|/|%> <value> [min:X] [max:X]");
                 return true;
             }
-            String playerName = args[2];
-            UUID uuid = resolvePlayerUuid(playerName);
-            String var = args[3].toLowerCase(Locale.ROOT);
-            String op = args[4];
+            boolean isStatic = args[1].equalsIgnoreCase("static");
+            boolean isPlayer = args[1].equalsIgnoreCase("player");
+            if (!isStatic && (!isPlayer || args.length < 6)) {
+                msg(sender, "&cUsage: /" + label + " math static <var> <+|-|*|/|%> <value> [min:X] [max:X]");
+                msg(sender, "&cUsage: /" + label + " math player <player> <var> <+|-|*|/|%> <value> [min:X] [max:X]");
+                return true;
+            }
+            int varIdx = isStatic ? 2 : 3;
+            int opIdx = varIdx + 1;
+            int valIdx = varIdx + 2;
+            String var = args[varIdx].toLowerCase(Locale.ROOT);
+            String op = args[opIdx];
 
             double operand;
             try {
-                operand = Double.parseDouble(args[5]);
+                operand = Double.parseDouble(args[valIdx]);
             } catch (NumberFormatException e) {
-                msg(sender, "&cOperand must be a number: " + args[5]);
+                msg(sender, "&cOperand must be a number: " + args[valIdx]);
                 return true;
             }
 
             Double min = null;
             Double max = null;
-            for (int i = 6; i < args.length; i++) {
+            for (int i = valIdx + 1; i < args.length; i++) {
                 String token = args[i].toLowerCase(Locale.ROOT);
                 if (token.startsWith("min:")) {
                     try { min = Double.parseDouble(token.substring(4)); } catch (NumberFormatException ignored) {}
@@ -295,9 +305,19 @@ public class DynVarCommand implements CommandExecutor, TabCompleter {
                 }
             }
 
-            manager.mathPlayerValue(uuid, var, op, operand, min, max);
-            String newVal = manager.getPlayerValue(uuid, var);
-            msg(sender, "&aUpdated &e" + playerName + " &a(&e" + var + "&a) " + op + " " + operand + " -> &f" + newVal);
+            if (isStatic) {
+                if (manager.mathStaticValue(var, op, operand, min, max)) {
+                    msg(sender, "&aUpdated global static &e" + var + " &a" + op + " " + operand + " -> &f" + manager.getStaticValue(var));
+                } else {
+                    msg(sender, "&cFailed. Ensure static &e" + var + " &cexists and is of type 'global'.");
+                }
+            } else {
+                String playerName = args[2];
+                UUID uuid = resolvePlayerUuid(playerName);
+                manager.mathPlayerValue(uuid, var, op, operand, min, max);
+                String newVal = manager.getPlayerValue(uuid, var);
+                msg(sender, "&aUpdated &e" + playerName + " &a(&e" + var + "&a) " + op + " " + operand + " -> &f" + newVal);
+            }
             return true;
         }
 
@@ -328,7 +348,8 @@ public class DynVarCommand implements CommandExecutor, TabCompleter {
                 "  &e/" + label + " set player <player> <var> <value> &7- Set player variable\n" +
                 "  &e/" + label + " get <static|player> ... &7- Read variable value\n" +
                 "  &e/" + label + " ladder <set|add|get> ... &7- Manage matrix ladder rows/cols\n" +
-                "  &e/" + label + " math player <player> <var> <+|-|*|/|%> <val> [min:X] [max:X] &7- Math mutation\n" +
+                "  &e/" + label + " math static <var> <+|-|*|/|%> <val> [min:X] [max:X] &7- Global math\n" +
+                "  &e/" + label + " math player <player> <var> <+|-|*|/|%> <val> [min:X] [max:X] &7- Player math\n" +
                 "  &e/" + label + " eval <expr> &7- Evaluate arithmetic expression"
         ));
     }
@@ -355,7 +376,7 @@ public class DynVarCommand implements CommandExecutor, TabCompleter {
                 case "create" -> filter(Arrays.asList("static", "ladder"), args[1]);
                 case "get", "set" -> filter(Arrays.asList("static", "player"), args[1]);
                 case "ladder" -> filter(Arrays.asList("set", "add", "get", "floor"), args[1]);
-                case "math" -> filter(Collections.singletonList("player"), args[1]);
+                case "math" -> filter(Arrays.asList("static", "player"), args[1]);
                 default -> Collections.emptyList();
             };
         }
@@ -373,6 +394,9 @@ public class DynVarCommand implements CommandExecutor, TabCompleter {
             } else if (sub.equals("ladder")) {
                 return filter(new ArrayList<>(manager.getAllLadders().keySet()), args[2]);
             } else if (sub.equals("math")) {
+                if (args[1].equalsIgnoreCase("static")) {
+                    return filter(new ArrayList<>(manager.getAllStatics().keySet()), args[2]);
+                }
                 return null; // suggest online players
             }
         }
@@ -385,12 +409,17 @@ public class DynVarCommand implements CommandExecutor, TabCompleter {
             if ((sub.equals("set") || sub.equals("get")) && args[1].equalsIgnoreCase("player")) {
                 return filter(new ArrayList<>(manager.getAllStatics().keySet()), args[3]);
             }
-            if (sub.equals("math") && args[1].equalsIgnoreCase("player")) {
-                return filter(new ArrayList<>(manager.getAllStatics().keySet()), args[3]);
+            if (sub.equals("math")) {
+                if (args[1].equalsIgnoreCase("static")) {
+                    return filter(Arrays.asList("+", "-", "*", "/", "%"), args[3]);
+                }
+                if (args[1].equalsIgnoreCase("player")) {
+                    return filter(new ArrayList<>(manager.getAllStatics().keySet()), args[3]);
+                }
             }
         }
 
-        if (args.length == 5 && args[0].equalsIgnoreCase("math")) {
+        if (args.length == 5 && args[0].equalsIgnoreCase("math") && args[1].equalsIgnoreCase("player")) {
             return filter(Arrays.asList("+", "-", "*", "/", "%"), args[4]);
         }
 

@@ -1,0 +1,98 @@
+id: storm
+order: 100
+title: Stormbound
+icon: LIGHTNING_ROD
+description: Summon storm clouds, catch a bolt, and send it back as a shockwave.
+color: "#4BD5FF"
+close-up-ticks: 90
+legendary: false
+travel-cosmetic: true
+tick-interval: 4
+
+fighter:
+  spawn-beat: 0.36
+  start: [0.0, 0.0, -1.05]
+  safe: true
+  initial-pose: SNEAKING
+  stand-beat: 0.58
+  swing-on-stand: true
+  move:
+    from-beat: 0.36
+    to-beat: 0.67
+    safe: true
+
+animations:
+  - id: storm_clouds
+    type: ORBIT
+    spawn-beat: 0.0
+    materials: [TINTED_GLASS, GRAY_STAINED_GLASS]
+    count: 9
+    size: 0.38
+    y: 2.6
+    y-step: 0.17
+    y-mod: 3
+    radius: 1.55
+    z: -0.45
+    z-scale: 0.51
+    speed: 8.0
+
+cues:
+  - beat: 0.0
+    sound: WEATHER_RAIN_ABOVE
+    volume: 0.92
+    pitch: 0.65
+  - beat: 0.18
+    lightning:
+      - [-1.03, -0.5]
+      - [1.03, -0.35]
+    sound: ENTITY_LIGHTNING_BOLT_THUNDER
+    volume: 0.55
+    pitch: 1.17
+  - beat: 0.36
+    lightning:
+      - [0.0, 0.15]
+  - beat: 0.58
+    lightning:
+      - [0.0, 0.18]
+    particle: FLASH
+    pos: [0.0, 1.61, -0.07]
+    count: 1
+    sound: ITEM_TRIDENT_THUNDER
+    volume: 0.84
+    pitch: 1.02
+  - beat: 0.79
+    particle: ELECTRIC_SPARK
+    pos: [0.0, 1.15, -0.42]
+    count: 53
+    particle-rings:
+      - particle: DUST
+        y: 1.29
+        radius: 1.85
+        z: -0.29
+        points: 20
+    sound: ITEM_TRIDENT_RETURN
+    volume: 0.80
+    pitch: 1.02
+
+emitters:
+  - type: POINT
+    from-beat: 0.0
+    to-beat: 1.0
+    interval: 4
+    particle: ELECTRIC_SPARK
+    y: 1.92
+    z: -0.22
+    speed: 55.0
+    x-amp: 1.0
+  - type: RING
+    from-beat: 0.79
+    to-beat: 1.0
+    interval: 4
+    particle: DUST
+    y: 0.6
+    y-grow: 3.0
+    radius: 1.1
+    radius-grow: 4.0
+    z: -0.45
+    points: 13
+    speed: 6.283

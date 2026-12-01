@@ -1017,6 +1017,8 @@ public final class ArenaMorph {
         task.runTaskTimer(plugin, 1L, 1L);
     }
 
+    private boolean forceDrain;
+
     private void tickOnce() {
         elapsed++;
         int budget = maxPerTick;
@@ -1041,14 +1043,21 @@ public final class ArenaMorph {
         // unsupported (a floating decoration in the target). Place them now instead of stalling to the timeout.
         if (blocksDone && reveals.isEmpty() && caps.isEmpty()
                 && drainedFreely && !pending.isEmpty() && pending.size() >= pendBefore) {
-            while (!pending.isEmpty()) doPlace(pending.pollFirst());
+            forceDrain = true;
+        }
+        // ...a few thousand per tick, never the whole backlog at once (a big floating map left 100k+ cells here and
+        // dumping them in one tick froze the server for seconds).
+        if (forceDrain) {
+            int n = Math.max(Math.max(1, maxPerTick / 4), budget);
+            for (int i = 0; i < n && !pending.isEmpty(); i++) doPlace(pending.pollFirst());
+            budget = Math.max(0, budget - n);
         }
         // Watchdog: if nothing has been placed for a while but cells are still waiting, the fill front is
         // WEDGED (e.g. a mutually-supporting pair, or a meteor gate that can't launch because the front is
         // stuck). Force the lowest waiting layer in so the front advances — never let a morph hang.
         if (placedCells != lastPlacedSnapshot) { lastPlacedSnapshot = placedCells; stuckTicks = 0; }
         else if (!pending.isEmpty()) stuckTicks++;
-        if (stuckTicks >= 60) { unstickFront(); stuckTicks = 0; }
+        if (stuckTicks >= 60) { stuckTicks = 0; unstickFront(); }
         if (blocksDone && reveals.isEmpty() && pending.isEmpty() && caps.isEmpty() && displaysDone) {
             finish();
         } else if (elapsed > (durationTicks + spec.travelTicks + splatterTicks) * 4L + 2400) {
@@ -1361,12 +1370,13 @@ public final class ArenaMorph {
         if (pending.isEmpty()) return;
         int minY = Integer.MAX_VALUE;
         for (int c : pending) { int y = (c / sizeZ) % sizeY; if (y < minY) minY = y; }
-        int n = pending.size();
+        int n = pending.size(), placed = 0;
         for (int k = 0; k < n; k++) {
             int c = pending.pollFirst();
-            if (((c / sizeZ) % sizeY) == minY) doPlace(c);
+            if (placed < maxPerTick && ((c / sizeZ) % sizeY) == minY) { doPlace(c); placed++; }   // one tick's budget at most
             else pending.addLast(c);
         }
+        if (placed >= maxPerTick) stuckTicks = 50;               // more of that layer waits: nudge again in 10 ticks
     }
 
     /** On finish/cancel: place every still-deferred cell and land every in-flight cap immediately. */

@@ -58,6 +58,44 @@ public final class PiCinematicService implements PiCinematic, Listener {
         plugin.getServer().getServicesManager().unregister(PiCinematic.class, this);
     }
 
+    // ---- crash safety: what a viewer had is also written on the player, so a crash mid-shot can't strand them
+
+    private NamespacedKey savedKey() { return new NamespacedKey(plugin, "cinematic_saved"); }
+
+    private void remember(Player p, GameMode mode, Location at, boolean allowFlight, boolean flying) {
+        if (at.getWorld() == null) return;
+        String v = mode.name() + ";" + at.getWorld().getName() + ";" + at.getX() + ";" + at.getY() + ";" + at.getZ() + ";"
+                + at.getYaw() + ";" + at.getPitch() + ";" + allowFlight + ";" + flying;
+        p.getPersistentDataContainer().set(savedKey(), PersistentDataType.STRING, v);
+    }
+
+    private void forget(Player p) { p.getPersistentDataContainer().remove(savedKey()); }
+
+    /** Joined with a record but no running shot (the server stopped mid-cinematic): put them back. */
+    private void recover(Player p) {
+        String v = p.getPersistentDataContainer().get(savedKey(), PersistentDataType.STRING);
+        if (v == null || active.containsKey(p.getUniqueId())) return;
+        forget(p);
+        try {
+            String[] f = v.split(";");
+            World w = Bukkit.getWorld(f[1]);
+            GameMode mode = GameMode.valueOf(f[0]);
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!p.isOnline()) return;
+                p.setGameMode(mode);
+                if (w != null) p.teleport(new Location(w, Double.parseDouble(f[2]), Double.parseDouble(f[3]), Double.parseDouble(f[4]),
+                        Float.parseFloat(f[5]), Float.parseFloat(f[6])));
+                if (mode == GameMode.SURVIVAL || mode == GameMode.ADVENTURE) {
+                    p.setAllowFlight(Boolean.parseBoolean(f[7]));
+                    if (p.getAllowFlight()) p.setFlying(Boolean.parseBoolean(f[8]));
+                }
+                plugin.getLogger().info("[PiCinematic] " + p.getName() + " was in a cinematic when the server stopped - put back.");
+            });
+        } catch (RuntimeException ex) {
+            plugin.getLogger().warning("[PiCinematic] couldn't restore " + p.getName() + ": " + ex);
+        }
+    }
+
     private boolean isDouble(Entity e) {
         return e instanceof Mannequin && e.getPersistentDataContainer().has(doubleTag, PersistentDataType.BYTE);
     }
@@ -67,7 +105,7 @@ public final class PiCinematicService implements PiCinematic, Listener {
         for (Player p : viewers) release(p);
         Playback pb = new Playback(shot, onEnd);
         running.add(pb);
-        for (Player p : viewers) if (p.isOnline() && p.getWorld().equals(shot.start().getWorld())) pb.add(p);
+        for (Player p : viewers) if (p.isOnline()) pb.add(p);           // any world: they're brought there and back
         pb.begin();
         return pb;
     }
@@ -85,7 +123,9 @@ public final class PiCinematicService implements PiCinematic, Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onStopSpectating(PlayerStopSpectatingEntityEvent e) {
         Playback pb = active.get(e.getPlayer().getUniqueId());
-        if (pb != null && pb.running && pb.camera != null && pb.camera.equals(e.getSpectatorTarget())) e.setCancelled(true);
+        if (pb == null || !pb.running || pb.camera == null || !pb.camera.equals(e.getSpectatorTarget())) return;
+        if (pb.shot.skippable() && pb.started) { pb.release(e.getPlayer()); return; }   // sneak = skip
+        e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -94,6 +134,8 @@ public final class PiCinematicService implements PiCinematic, Listener {
     /** A client too old for Mannequins joining while a double stands somewhere: hide it from them (protocol error). */
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(org.bukkit.event.player.PlayerJoinEvent e) {
+        recover(e.getPlayer());
+        for (Playback pb : running) pb.hideActorsFrom(e.getPlayer());
         for (Playback pb : running) {
             if (pb.doubles.isEmpty() || pb.knowsMannequins(e.getPlayer())) continue;
             for (Mannequin m : pb.doubles) e.getPlayer().hideEntity(plugin, m);
@@ -163,6 +205,9 @@ public final class PiCinematicService implements PiCinematic, Listener {
         private final Map<UUID, Integer> lastLock = new HashMap<>();
         private final java.util.Set<UUID> lastViewers = new java.util.LinkedHashSet<>();   // everyone who ever watched
         private boolean running;
+        private final Map<CinematicActor, Mannequin> actorEnts = new HashMap<>();
+        private final Map<org.bukkit.entity.TextDisplay, Integer> bubbles = new HashMap<>();
+        private final java.util.Set<CinematicActor> actorDone = new java.util.HashSet<>();
         private int shakeLeft, shakeTotal;
         private double shakeStrength;
 
@@ -174,11 +219,44 @@ public final class PiCinematicService implements PiCinematic, Listener {
         void add(Player p) {
             if (shot.bodyDouble() && p.getGameMode() != GameMode.SPECTATOR) spawnDouble(p);
             saved.put(p.getUniqueId(), new Saved(p.getGameMode(), p.getLocation(), p.getAllowFlight(), p.isFlying()));
+            remember(p, p.getGameMode(), p.getLocation(), p.getAllowFlight(), p.isFlying());
             active.put(p.getUniqueId(), this);
             lastViewers.add(p.getUniqueId());
         }
 
+        private final java.util.Set<Long> tickets = new java.util.HashSet<>();
+        private World ticketWorld;
+
+        /** Load the chunks along the camera path first, so viewers don't stare at the void where the camera flies. */
+        private void preload() {
+            ticketWorld = shot.start().getWorld();
+            if (ticketWorld == null || !plugin.getConfig().getBoolean("cinematic.preload-chunks", true)) return;
+            List<Location> poses = shot.staticPoses();
+            for (int i = 0; i < poses.size(); i++) {
+                Location a = poses.get(i), b = i + 1 < poses.size() ? poses.get(i + 1) : a;
+                if (b.getWorld() != ticketWorld) continue;
+                double d = a.distance(b);
+                int steps = Math.max(1, (int) Math.ceil(d / 8));
+                for (int st = 0; st <= steps; st++) {
+                    double f = st / (double) steps;
+                    int cx = (int) Math.floor(a.getX() + (b.getX() - a.getX()) * f) >> 4, cz = (int) Math.floor(a.getZ() + (b.getZ() - a.getZ()) * f) >> 4;
+                    for (int dx = -1; dx <= 1; dx++)
+                        for (int dz = -1; dz <= 1; dz++) {
+                            long key = (((long) (cx + dx)) << 32) ^ ((cz + dz) & 0xffffffffL);
+                            if (tickets.size() < 900 && tickets.add(key)) ticketWorld.addPluginChunkTicket(cx + dx, cz + dz, plugin);
+                        }
+                }
+            }
+        }
+
+        private void releaseTickets() {
+            if (ticketWorld != null) for (long k : tickets) ticketWorld.removePluginChunkTicket((int) (k >> 32), (int) k, plugin);
+            tickets.clear();
+        }
+
         void begin() {
+            preload();
+            if (shot.skippable()) for (Player p : viewers()) p.sendActionBar(Component.text("Sneak to skip"));
             Location start = shot.start();
             camera = start.getWorld().spawn(start, BlockDisplay.class, d -> {
                 d.setPersistent(false);
@@ -237,6 +315,7 @@ public final class PiCinematicService implements PiCinematic, Listener {
                 shakeLeft--;
             }
             camera.teleport(pose);
+            if (!shot.actors().isEmpty()) actors(vs);
             for (CinematicEffect fx : shot.effectsAt(tick)) {
                 try {
                     if (fx instanceof CinematicEffect.World) fx.play(vs.isEmpty() ? null : vs.get(0), this);   // once
@@ -277,6 +356,8 @@ public final class PiCinematicService implements PiCinematic, Listener {
                 else dropRecord(id);
             }
             if (camera != null) camera.remove();
+            removeActors();
+            releaseTickets();
             // belt and braces: a tick later nobody may still be spectating the (now removed) camera
             List<UUID> was = new ArrayList<>(lastViewers);
             if (plugin.isEnabled()) Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -307,6 +388,7 @@ public final class PiCinematicService implements PiCinematic, Listener {
         private void restore(Player p) {
             Saved s = saved.get(p.getUniqueId());
             dropRecord(p.getUniqueId());
+            forget(p);
             if (s == null) return;
             if (p.getGameMode() == GameMode.SPECTATOR) {
                 // The client can still be riding the camera while the server already counts it as free (a lock the
@@ -365,12 +447,130 @@ public final class PiCinematicService implements PiCinematic, Listener {
 
         @Override public void vanishDoubles() { removeDoubles(true); }
 
+        // ---- actors: skinned Mannequins only the viewers see
+
+        private void actors(List<Player> viewers) {
+            World w = shot.start().getWorld();
+            for (CinematicActor a : shot.actors()) {
+                boolean alive = tick >= a.spawn && (a.despawn < 0 || tick < a.despawn) && !actorDone.contains(a);
+                Mannequin m = actorEnts.get(a);
+                if (!alive) {
+                    if (m != null) { puff(m.getLocation()); m.remove(); actorEnts.remove(a); if (a.despawn >= 0 && tick >= a.despawn) actorDone.add(a); }
+                    continue;
+                }
+                Location at = a.poseAt(w, tick);
+                if (m == null) {
+                    if (at == null) continue;
+                    m = spawnActor(a, at, viewers);
+                    if (m == null) { actorDone.add(a); continue; }
+                    actorEnts.put(a, m);
+                }
+                if (at != null) {
+                    m.teleport(at);
+                    m.setRotation(at.getYaw(), at.getPitch());
+                    m.setBodyYaw(at.getYaw());
+                }
+                int i = a.stepAt(tick);
+                if (i >= 0) {
+                    CinematicActor.Step st = a.path.get(i);
+                    org.bukkit.entity.Pose targetPose = st.pose() != null ? st.pose() : (st.sneak() ? org.bukkit.entity.Pose.SNEAKING : org.bukkit.entity.Pose.STANDING);
+                    m.setPose(targetPose, true);
+                    if (st.tick() == tick && st.swing()) m.swingMainHand();
+                }
+                for (CinematicActor.Line l : a.lines) if (l.at() == tick) say(m, l, viewers);
+            }
+            for (var e : new ArrayList<>(bubbles.entrySet())) if (tick >= e.getValue()) { e.getKey().remove(); bubbles.remove(e.getKey()); }
+        }
+
+        private Mannequin spawnActor(CinematicActor a, Location at, List<Player> viewers) {
+            spawningDouble = true;
+            try {
+                Mannequin made = at.getWorld().spawn(at, Mannequin.class, m -> {
+                    m.getPersistentDataContainer().set(doubleTag, PersistentDataType.BYTE, (byte) 1);
+                    m.setPersistent(false);
+                    if (!a.skin.isBlank()) {
+                        try { m.setProfile(ResolvableProfile.resolvableProfile().name(a.skin).build()); } catch (RuntimeException ignored) { }
+                    }
+                    m.setImmovable(true);
+                    m.setInvulnerable(true);
+                    m.setSilent(true);
+                    m.setGravity(false);
+                    m.setAI(false);
+                    m.setDescription(Component.empty());
+                    if (!a.name.isBlank()) {
+                        m.customName(net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacyAmpersand().deserialize(a.name));
+                        m.setCustomNameVisible(true);
+                    }
+                    EntityEquipment eq = m.getEquipment();
+                    if (a.hand != null) eq.setItemInMainHand(new org.bukkit.inventory.ItemStack(a.hand));
+                    if (a.helmet != null) eq.setHelmet(new org.bukkit.inventory.ItemStack(a.helmet));
+                    if (a.chest != null) eq.setChestplate(new org.bukkit.inventory.ItemStack(a.chest));
+                    if (a.legs != null) eq.setLeggings(new org.bukkit.inventory.ItemStack(a.legs));
+                    if (a.boots != null) eq.setBoots(new org.bukkit.inventory.ItemStack(a.boots));
+                    for (var slot : org.bukkit.inventory.EquipmentSlot.values()) {
+                        try { eq.setDropChance(slot, 0f); } catch (IllegalArgumentException ignored) { }
+                    }
+                    m.setRotation(at.getYaw(), at.getPitch());
+                });
+                if (made != null) {
+                    hideFromOthers(made, viewers);
+                    puff(at);
+                }
+                return made;
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("[PiCinematic] actor " + a.id + " unavailable: " + ex);
+                return null;
+            } finally {
+                spawningDouble = false;
+            }
+        }
+
+        /** Visible by default (a per-viewer reveal never reached 26.2 clients), hidden from everyone not watching. */
+        private void hideFromOthers(Entity e, List<Player> viewers) {
+            for (Player o : Bukkit.getOnlinePlayers())
+                if (!viewers.contains(o) || (e instanceof Mannequin && !knowsMannequins(o))) o.hideEntity(plugin, e);
+        }
+
+        void hideActorsFrom(Player p) {
+            if (saved.containsKey(p.getUniqueId())) return;
+            for (Mannequin m : actorEnts.values()) p.hideEntity(plugin, m);
+            for (var t : bubbles.keySet()) p.hideEntity(plugin, t);
+        }
+
+        private void say(Mannequin m, CinematicActor.Line l, List<Player> viewers) {
+            Location above = m.getLocation().add(0, 2.3, 0);
+            var td = above.getWorld().spawn(above, org.bukkit.entity.TextDisplay.class, d -> {
+                d.setPersistent(false);
+                d.text(net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacyAmpersand().deserialize(l.text()));
+                d.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
+                d.setBackgroundColor(org.bukkit.Color.fromARGB(150, 0, 0, 0));
+                d.setLineWidth(180);
+            });
+            m.addPassenger(td);                                   // rides along over its head
+            hideFromOthers(td, viewers);
+            bubbles.put(td, tick + Math.max(10, l.ticks()));
+            if (l.sound() != null && !l.sound().isBlank()) for (Player v : viewers) v.playSound(m.getLocation(), l.sound(), 1f, 1f);
+        }
+
+        private void puff(Location l) {
+            if (l.getWorld() == null) return;
+            for (Player v : viewers()) v.spawnParticle(Particle.POOF, l.clone().add(0, 1, 0), 18, 0.3, 0.6, 0.3, 0.02);
+        }
+
+        private void removeActors() {
+            for (Mannequin m : actorEnts.values()) m.remove();
+            actorEnts.clear();
+            for (var t : bubbles.keySet()) t.remove();
+            bubbles.clear();
+        }
+
         @Override
         public void join(Player p) {
-            if (!running || saved.containsKey(p.getUniqueId()) || !p.getWorld().equals(camera.getWorld())) return;
+            if (!running || saved.containsKey(p.getUniqueId())) return;
             Playback other = active.get(p.getUniqueId());
             if (other != null) other.release(p);
             saved.put(p.getUniqueId(), new Saved(p.getGameMode(), p.getLocation(), p.getAllowFlight(), p.isFlying()));
+            remember(p, p.getGameMode(), p.getLocation(), p.getAllowFlight(), p.isFlying());
             active.put(p.getUniqueId(), this);
             lastViewers.add(p.getUniqueId());
             // A late joiner must NOT be locked on at once (the "try anyway after 20 ticks" fallback is long past):

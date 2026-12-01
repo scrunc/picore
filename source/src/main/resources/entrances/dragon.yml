@@ -1,0 +1,116 @@
+id: dragon
+order: 90
+title: Dragon Oath
+icon: DRAGON_BREATH
+description: Unfurl wings of fire, then send them up in an ember storm.
+color: "#FF7019"
+close-up-ticks: 100
+legendary: false
+travel-cosmetic: true
+tick-interval: 4
+
+fighter:
+  spawn-beat: 0.36
+  start: [0.0, 0.0, -1.05]
+  safe: true
+  initial-pose: SNEAKING
+  stand-beat: 0.58
+  swing-on-stand: true
+  move:
+    from-beat: 0.36
+    to-beat: 0.67
+    safe: true
+
+props:
+  - beat: 0.0
+    type: BLOCK
+    material: POLISHED_BLACKSTONE_BRICKS
+    pos: [-1.13, 0.0, -0.56]
+    size: [0.48, 0.43, 0.48]
+  - beat: 0.0
+    type: BLOCK
+    material: MAGMA_BLOCK
+    pos: [-1.13, 0.43, -0.56]
+    size: [0.26, 0.15, 0.26]
+  - beat: 0.0
+    type: BLOCK
+    material: POLISHED_BLACKSTONE_BRICKS
+    pos: [1.13, 0.0, -0.56]
+    size: [0.48, 0.43, 0.48]
+  - beat: 0.0
+    type: BLOCK
+    material: MAGMA_BLOCK
+    pos: [1.13, 0.43, -0.56]
+    size: [0.26, 0.15, 0.26]
+
+animations:
+  - id: dragon_wings
+    type: WINGS
+    spawn-beat: 0.18
+    clear-beat: 0.79
+    materials: [MAGMA_BLOCK, ORANGE_STAINED_GLASS, ORANGE_STAINED_GLASS]
+    count: 18
+    size: 0.23
+    pos: [0.0, 1.28, -0.42]
+    spread-from: 0.16
+    spread-speed: 5.5
+    split-sub-tier: true
+    x-base: 0.22
+    x-step: 0.40
+    y: 1.48
+    y-step: 0.24
+    z: -0.47
+    z-step: 0.12
+    flap-speed: 28.0
+    flap-amp: 0.055
+    particle: FLAME
+    particle-every: 2
+    clear-particle: FLAME
+    clear-count: 4
+
+cues:
+  - beat: 0.0
+    sound: ENTITY_ENDER_DRAGON_GROWL
+    volume: 0.72
+    pitch: 0.62
+  - beat: 0.18
+    particle: FLAME
+    pos: [0.0, 1.34, -0.61]
+    count: 58
+    sound: ENTITY_ENDER_DRAGON_FLAP
+    volume: 0.92
+    pitch: 0.82
+  - beat: 0.58
+    particle: DRAGON_BREATH
+    pos: [0.0, 1.6, -0.71]
+    count: 72
+    sound: ENTITY_ENDER_DRAGON_GROWL
+    volume: 0.82
+    pitch: 1.1
+  - beat: 0.79
+    particle: FLAME
+    pos: [0.0, 1.15, -0.42]
+    count: 53
+    particle-rings:
+      - particle: DUST
+        y: 1.29
+        radius: 1.85
+        z: -0.29
+        points: 20
+    sound: ENTITY_FIREWORK_ROCKET_BLAST
+    volume: 0.80
+    pitch: 1.02
+
+emitters:
+  - type: RING
+    from-beat: 0.79
+    to-beat: 1.0
+    interval: 4
+    particle: DUST
+    y: 0.6
+    y-grow: 3.0
+    radius: 1.1
+    radius-grow: 4.0
+    z: -0.45
+    points: 13
+    speed: 6.283

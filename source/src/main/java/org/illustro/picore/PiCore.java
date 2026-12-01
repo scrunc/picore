@@ -6,12 +6,14 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.illustro.picore.menu.PiMenuGuard;
 import org.illustro.picore.updater.ClientRegistration;
 import org.illustro.picore.updater.PiCoreUpdater;
 import org.illustro.picore.updater.UpdateRegistry;
 import org.illustro.picore.updater.gui.PiCoreUpdateGUI;
+import org.illustro.picore.world.VoidChunkGenerator;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,8 +32,15 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
     private org.illustro.picore.dynvar.DynVarManager dynVarManager;
     private org.illustro.picore.morph.PiMorphService morph;
     private org.illustro.picore.audio.PiAudioService audio;
+    private org.illustro.picore.music.PiMusic music;
     private org.illustro.picore.cinematic.PiCinematicService cinematic;
+    private org.illustro.picore.cinematic.CinematicLibrary cinemas;
+    private org.illustro.picore.entrance.PiEntrances entrances;
+    private org.illustro.picore.entrance.PiWarps warps;
+    private org.illustro.picore.entrance.PiEffectsMenu effectsMenu;
     private org.illustro.picore.screen.PiScreenService screens;
+    private org.illustro.picore.model.PiModelService models;
+    private org.illustro.picore.pack.PiPackService packs;
 
     public static PiCore getInstance() {
         return instance;
@@ -69,9 +78,24 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
         return screens;
     }
 
+    /** Packet-only 3D model, animation, cue, moving-entity, and button engine, or null when {@code modules.models} is off. */
+    public org.illustro.picore.model.PiModels getModels() {
+        return models;
+    }
+
+    /** Extra per-player resource packs on top of the server's main pack, or null when {@code modules.packs} is off. Also a Bukkit service. */
+    public org.illustro.picore.pack.PiPacks getPacks() {
+        return packs;
+    }
+
     /** Shared ffmpeg/yt-dlp locator, or null when {@code modules.audio} is off. */
     public org.illustro.picore.audio.MediaTools getMediaTools() {
         return audio == null ? null : audio.media();
+    }
+
+    @Override
+    public ChunkGenerator getDefaultWorldGenerator(String worldName, String id) {
+        return "void".equalsIgnoreCase(id) ? VoidChunkGenerator.INSTANCE : null;
     }
 
     @Override
@@ -115,12 +139,29 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
         }
         if (getConfig().getBoolean("modules.audio", true)) {
             this.audio = new org.illustro.picore.audio.PiAudioService(this);
+            if (getConfig().getBoolean("modules.music", true)) {
+                this.music = new org.illustro.picore.music.PiMusic(this, this.audio);
+            }
         }
         if (getConfig().getBoolean("modules.cinematic", true)) {
             this.cinematic = new org.illustro.picore.cinematic.PiCinematicService(this);
+            this.cinemas = new org.illustro.picore.cinematic.CinematicLibrary(this, cinematic);   // saved cinematics + first-join tour
         }
         if (getConfig().getBoolean("modules.screen", true)) {
             this.screens = new org.illustro.picore.screen.PiScreenService(this);
+        }
+        if (getConfig().getBoolean("modules.models", true)) {
+            this.models = new org.illustro.picore.model.PiModelService(this);
+        }
+        if (getConfig().getBoolean("modules.packs", true)) {
+            this.packs = new org.illustro.picore.pack.PiPackService(this);
+        }
+        this.entrances = new org.illustro.picore.entrance.PiEntrances(this);
+        this.warps = new org.illustro.picore.entrance.PiWarps(this);
+        this.effectsMenu = new org.illustro.picore.entrance.PiEffectsMenu(this, this.entrances);
+        if (getCommand("effects") != null) {
+            getCommand("effects").setExecutor(this.effectsMenu);
+            getCommand("effects").setTabCompleter(this.effectsMenu);
         }
 
         // 4. Initial async release & compatibility scan based on config
@@ -167,6 +208,10 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
             morph.shutdown();
             morph = null;
         }
+        if (music != null) {
+            music.shutdown();
+            music = null;
+        }
         if (audio != null) {
             audio.shutdown();
             audio = null;
@@ -175,10 +220,19 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
             screens.shutdown();
             screens = null;
         }
+        if (models != null) {
+            models.shutdown();
+            models = null;
+        }
+        if (packs != null) { packs.shutdown(); packs = null; }
+        if (cinemas != null) { cinemas.shutdown(); cinemas = null; }
         if (cinematic != null) {
             cinematic.shutdown();           // every viewer gets their camera, game mode and position back
             cinematic = null;
         }
+        if (effectsMenu != null) { effectsMenu.shutdown(); effectsMenu = null; }
+        if (entrances != null) { entrances.shutdown(); entrances = null; }
+        if (warps != null) { warps.shutdown(); warps = null; }
         getLogger().info("PiCore disabled.");
         instance = null;
     }
@@ -191,6 +245,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
         }
 
         String sub = args[0].toLowerCase();
+        if ((sub.equals("cinema") || sub.equals("cine")) && cinemas != null) return cinemas.command(sender, args);
         switch (sub) {
             case "gui":
             case "menu":
@@ -224,8 +279,31 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
                 });
                 return true;
 
+            case "packs":
+            case "pack":
+                return packsCommand(sender, args);
+
+            case "settings":
+                if (!(sender instanceof Player p)) {
+                    sender.sendMessage(ChatColor.RED + "Settings GUI can only be opened by players.");
+                    return true;
+                }
+                org.illustro.picore.model.PiCoreSettingsGUI.openCategories(p);
+                return true;
+
+            case "reload":
+                reloadConfig();
+                if (morph != null) morph.reload();
+                if (models != null) models.reloadSettings();
+                if (music != null) music.reload();
+                if (packs != null) packs.reload();
+                int morphCount = morph != null ? morph.styleCount() : 0;
+                int entranceCount = entrances != null ? entrances.reload() : 0;
+                sender.sendMessage(ChatColor.GREEN + "Reloaded PiCore config, " + morphCount + " morphs, and " + entranceCount + " entrances.");
+                return true;
+
             default:
-                sender.sendMessage(ChatColor.RED + "Unknown argument. Usage: /picore [status | gui | check | update]");
+                sender.sendMessage(ChatColor.RED + "Unknown argument. Usage: /picore [status | gui | settings | packs | cinema | check | update | reload]");
                 return true;
         }
     }
@@ -260,7 +338,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            List<String> subs = List.of("status", "gui", "check", "update");
+            List<String> subs = List.of("status", "gui", "settings", "check", "update", "reload", "cinema", "packs");
             String prefix = args[0].toLowerCase();
             List<String> matched = new ArrayList<>();
             for (String s : subs) {
@@ -268,6 +346,70 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
             }
             return matched;
         }
+        if (args.length >= 2 && (args[0].equalsIgnoreCase("packs") || args[0].equalsIgnoreCase("pack")) && packs != null) {
+            String last = args[args.length - 1].toLowerCase();
+            List<String> opts = new ArrayList<>();
+            if (args.length == 2) opts.addAll(List.of("list", "send", "unload", "status"));
+            else if (args.length == 3) for (Player pl : Bukkit.getOnlinePlayers()) opts.add(pl.getName());
+            else if (args.length == 4) for (var pk : packs.packs()) opts.add(pk.key());
+            List<String> out = new ArrayList<>();
+            for (String s : opts) if (s.toLowerCase().startsWith(last)) out.add(s);
+            return out;
+        }
+        if (args.length >= 2 && (args[0].equalsIgnoreCase("cinema") || args[0].equalsIgnoreCase("cine")) && cinemas != null) {
+            String last = args[args.length - 1].toLowerCase();
+            List<String> out = new ArrayList<>();
+            for (String s : cinemas.complete(args)) if (s.toLowerCase().startsWith(last)) out.add(s);
+            return out;
+        }
         return Collections.emptyList();
     }
+
+    /** /picore packs [list | send <player> <owner:id> | unload <player> <owner:id> | status <player>] */
+    private boolean packsCommand(CommandSender sender, String[] args) {
+        if (packs == null) {
+            sender.sendMessage(ChatColor.RED + "The packs module is off (modules.packs).");
+            return true;
+        }
+        String op = args.length < 2 ? "list" : args[1].toLowerCase();
+        if (op.equals("list")) {
+            for (String line : packs.describe()) sender.sendMessage(line);
+            return true;
+        }
+        Player target = args.length >= 3 ? Bukkit.getPlayerExact(args[2]) : null;
+        if (target == null) {
+            sender.sendMessage(ChatColor.RED + "Usage: /picore packs [list | send <player> <owner:id> | unload <player> <owner:id> | status <player>]");
+            return true;
+        }
+        if (op.equals("status")) {
+            sender.sendMessage(ChatColor.AQUA + target.getName() + ChatColor.GRAY + " - multi-pack client: "
+                    + (packs.supports(target) ? ChatColor.GREEN + "yes" : ChatColor.RED + "no (Bedrock or < 1.20.3)"));
+            for (var pk : packs.packs()) {
+                sender.sendMessage(ChatColor.DARK_GRAY + "  • " + ChatColor.YELLOW + pk.key() + ChatColor.GRAY + " " + packs.status(target, pk));
+            }
+            return true;
+        }
+        var pack = args.length >= 4 ? packs.get(args[3]) : null;
+        if (pack == null) {
+            sender.sendMessage(ChatColor.RED + "Unknown pack. /picore packs list");
+            return true;
+        }
+        if (op.equals("send")) {
+            sender.sendMessage(ChatColor.GRAY + "Sending " + pack.key() + " to " + target.getName() + "...");
+            packs.load(target, pack, false).thenAccept(st -> sender.sendMessage(ChatColor.AQUA + pack.key() + ChatColor.GRAY + " -> "
+                    + target.getName() + ": " + (st.ok() ? ChatColor.GREEN : ChatColor.RED) + st));
+        } else if (op.equals("unload")) {
+            packs.unload(target, pack);
+            sender.sendMessage(ChatColor.GRAY + "Removed " + pack.key() + " from " + target.getName() + ".");
+        } else {
+            sender.sendMessage(ChatColor.RED + "Usage: /picore packs [list | send <player> <owner:id> | unload <player> <owner:id> | status <player>]");
+        }
+        return true;
+    }
+
+    /** Saved cinematics (plugins/PiCore/cinematics), or null when the cinematic module is off. */
+    public org.illustro.picore.cinematic.CinematicLibrary getCinematics() { return cinemas; }
+
+    /** Built-in /music library and playback controller, or null when disabled. */
+    public org.illustro.picore.music.PiMusic getMusic() { return music; }
 }

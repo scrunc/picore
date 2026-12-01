@@ -1,0 +1,123 @@
+id: abyssal
+order: 180
+title: Abyssal Warden
+icon: SCULK_SHRIEKER
+description: Sculk tendrils coil from the deep before a sonic shockwave erupts.
+color: "#14E1D2"
+close-up-ticks: 136
+legendary: true
+travel-cosmetic: true
+tick-interval: 3
+
+fighter:
+  spawn-beat: 0.36
+  start: [0.0, 0.0, -1.25]
+  safe: true
+  initial-pose: SNEAKING
+  stand-beat: 0.62
+  swing-on-stand: true
+  move:
+    from-beat: 0.35
+    to-beat: 0.65
+    safe: true
+
+props:
+  - beat: 0.0
+    type: BLOCK
+    material: DEEPSLATE_TILES
+    pos: [-1.85, 0.0, -0.85]
+    size: [0.40, 1.55, 0.40]
+  - beat: 0.0
+    type: BLOCK
+    material: SCULK_CATALYST
+    pos: [-1.85, 1.55, -0.85]
+    size: [0.46, 0.18, 0.46]
+  - beat: 0.0
+    type: BLOCK
+    material: DEEPSLATE_TILES
+    pos: [1.85, 0.0, -0.85]
+    size: [0.40, 1.55, 0.40]
+  - beat: 0.0
+    type: BLOCK
+    material: SCULK_CATALYST
+    pos: [1.85, 1.55, -0.85]
+    size: [0.46, 0.18, 0.46]
+
+animations:
+  - id: sculk_tendrils
+    type: HELIX
+    spawn-beat: 0.0
+    materials: [SCULK_CATALYST, CYAN_STAINED_GLASS, SCULK, CYAN_STAINED_GLASS]
+    sizes: [0.26, 0.18]
+    count: 16
+    arms: 2
+    y: 0.35
+    y-step: 0.24
+    y-wave-amp: 0.14
+    y-wave-freq: 0.72
+    radius: 1.65
+    radius-step: 0.08
+    radius-ramp-speed: 0.45
+    z: -0.65
+    z-scale: 0.72
+    speed: 11.0
+    phase-step: -0.42
+    scatter-from: 0.80
+    scatter-rate: 3.3
+    particle: SCULK_SOUL
+    particle-every: 3
+
+cues:
+  - beat: 0.0
+    sound: BLOCK_SCULK_SHRIEKER_SHRIEK
+    volume: 0.65
+    pitch: 0.72
+  - beat: 0.20
+    particle: SCULK_SOUL
+    pos: [0.0, 1.35, -0.9]
+    count: 53
+    sound: BLOCK_SCULK_CATALYST_BLOOM
+    volume: 0.86
+    pitch: 1.35
+  - beat: 0.36
+    particle: DUST
+    pos: [0.0, 0.9, -1.25]
+    safe-pos: true
+    count: 37
+    sound: BLOCK_BEACON_POWER_SELECT
+    volume: 0.75
+    pitch: 1.24
+  - beat: 0.62
+    particles:
+      - particle: FLASH
+        pos: [0.0, 1.32, -0.56]
+        count: 1
+      - particle: SONIC_BOOM
+        pos: [0.0, 1.35, -0.50]
+        count: 1
+    sound: ENTITY_WARDEN_SONIC_BOOM
+    volume: 0.68
+    pitch: 0.90
+  - beat: 0.80
+    particle: SCULK_CHARGE_POP
+    pos: [0.0, 1.40, -0.45]
+    count: 60
+    shatter:
+      material: SCULK
+    sound: ENTITY_WARDEN_ROAR
+    volume: 0.55
+    pitch: 1.10
+
+emitters:
+  - type: FLOOR_RING
+    from-beat: 0.80
+    to-beat: 1.0
+    interval: 3
+    particle: DUST
+    y: 0.27
+    y-grow: 0.28
+    radius: 1.0
+    radius-grow: 7.0
+    z: 0.0
+    points: 16
+    speed: 4.0

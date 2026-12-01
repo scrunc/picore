@@ -55,4 +55,14 @@ public final class PiCoreAPI {
         PiCore core = PiCore.getInstance();
         return core != null ? core.getUpdater() : null;
     }
+
+    public static org.illustro.picore.model.PiModels getModels() {
+        PiCore core = PiCore.getInstance();
+        return core != null ? core.getModels() : null;
+    }
+
+    public static org.illustro.picore.pack.PiPacks getPacks() {
+        PiCore core = PiCore.getInstance();
+        return core != null ? core.getPacks() : null;
+    }
 }

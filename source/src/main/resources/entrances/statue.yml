@@ -1,0 +1,65 @@
+id: statue
+order: 30
+title: Statue Awakening
+icon: CHISELED_STONE_BRICKS
+description: A stone fighter shatters as you step through.
+color: "#C7DFED"
+close-up-ticks: 0
+legendary: false
+travel-cosmetic: true
+
+fighter:
+  spawn-beat: 0.25
+  start: [0.0, 0.0, -0.85]
+  safe: true
+  initial-pose: STANDING
+  swing-at-mid: true
+  move:
+    from-beat: 0.25
+    to-beat: 0.75
+    safe: true
+
+props:
+  - beat: 0.0
+    type: BLOCK
+    material: STONE
+    pos: [0.0, 1.44, 0.08]
+    size: [0.50, 0.50, 0.48]
+  - beat: 0.0
+    type: BLOCK
+    material: POLISHED_ANDESITE
+    pos: [0.0, 0.72, 0.08]
+    size: [0.62, 0.72, 0.38]
+  - beat: 0.0
+    type: BLOCK
+    material: STONE
+    pos: [-0.42, 0.70, 0.08]
+    size: [0.20, 0.67, 0.25]
+  - beat: 0.0
+    type: BLOCK
+    material: STONE
+    pos: [0.42, 0.70, 0.08]
+    size: [0.20, 0.67, 0.25]
+  - beat: 0.0
+    type: BLOCK
+    material: ANDESITE
+    pos: [-0.16, 0.0, 0.08]
+    size: [0.27, 0.73, 0.31]
+  - beat: 0.0
+    type: BLOCK
+    material: ANDESITE
+    pos: [0.16, 0.0, 0.08]
+    size: [0.27, 0.73, 0.31]
+
+cues:
+  - beat: 0.0
+    sound: BLOCK_STONE_HIT
+    volume: 0.78
+    pitch: 1.12
+  - beat: 0.50
+    clear-group: all
+    shatter:
+      material: COBBLESTONE
+    sound: BLOCK_STONE_BREAK
+    volume: 0.78
+    pitch: 1.12
