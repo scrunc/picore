@@ -1,9 +1,9 @@
 {
   "MorphicGames": {
-    "latest": "1.23.0",
-    "min_core_version": "1.5.0",
+    "latest": "1.36.0",
+    "min_core_version": "1.8.0",
     "mandatory": false,
-    "notes": "Adds Gun Duel: a duel mode with a pistol, rifle, shotgun and sniper (hitscan, headshots, Q to reload, sneak to aim or scope). Its small gun-model pack loads only for gun matches through PiCore 1.7.0 (PiPacks) and stays for the session. Bots shoot back.",
+    "notes": "Collapse Circuit rebuilt: no more draws (the loop shrinks, then Overdrive speeds the collapse up until one runner is left), a new track every match (8 shapes incl. a figure-8 bridge, hills and chicanes, in 6 themes), and 26 telegraphed hazards in 6 phases (pistons, sweepers, lasers, launch pads, crumbling tiles, meteors...). Also since 1.31: Team Wars and the Wars category.",
     "download_notice": "Download update from your customer portal or DevsDiary distribution channel."
   },
   "PixelUtilities": {
