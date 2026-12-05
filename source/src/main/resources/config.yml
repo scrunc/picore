@@ -3,6 +3,9 @@
 
 # Optional engines bundled with PiCore. Each is published as a Bukkit service for other plugins to use.
 modules:
+  # PiSkills - data-driven skill kits (plugins/PiCore/skills/<kit>/kit.yml + skills.yml + hud.yml). Started only when
+  # a plugin first asks for it (Morphic Games skill duels, ...); kits are parsed on use and dropped when idle.
+  skills: true
   # PiMorph — animates a region from one block/display state into another (sweep, meteor, rise, ...).
   # Style packs live in plugins/PiCore/morphs/*.yml.
   morph: true
@@ -26,6 +29,10 @@ modules:
 # PiPacks: plugins register a pack zip, PiCore hosts it and pushes it to players on request (1.20.3+ clients
 # stack several server packs; Bedrock / older clients are reported as UNSUPPORTED). Zips dropped into
 # plugins/PiCore/packs/ are registered as PiCore:<filename> (try: /picore packs send <player> PiCore:<name>).
+# PiSkills (modules.skills). A kit nobody has used for this long is dropped from memory (re-read on next use).
+skills:
+  idle-unload-seconds: 120
+
 packs:
   http:
     enabled: true

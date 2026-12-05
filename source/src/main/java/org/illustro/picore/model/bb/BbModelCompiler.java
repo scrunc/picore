@@ -231,6 +231,16 @@ public final class BbModelCompiler {
                 if (png.length > 0 && !writtenTexHashes.containsKey(hash)) {
                     writtenTexHashes.put(hash, hash);
                     entries.put("assets/" + ns + "/textures/item/bb/" + hash + ".png", png);
+                    // Blockbench animated texture (frames stacked vertically): Minecraft needs a .png.mcmeta
+                    int w = t.has("width") ? t.get("width").getAsInt() : 0, h = t.has("height") ? t.get("height").getAsInt() : 0;
+                    int frameH = w > 0 ? Math.round(w * (float) uvH / Math.max(1, uvW)) : 0;
+                    if (frameH > 0 && h >= frameH * 2 && h % frameH == 0) {
+                        int ft = t.has("frame_time") ? Math.max(1, t.get("frame_time").getAsInt()) : 1;
+                        boolean interp = t.has("frame_interpolate") && t.get("frame_interpolate").getAsBoolean();
+                        String meta = "{\"animation\":{\"frametime\":" + ft + (interp ? ",\"interpolate\":true" : "")
+                                + (frameH != w ? ",\"width\":" + w + ",\"height\":" + frameH : "") + "}}";
+                        entries.put("assets/" + ns + "/textures/item/bb/" + hash + ".png.mcmeta", meta.getBytes(StandardCharsets.UTF_8));
+                    }
                 }
                 textures.add(new ParsedTex(hash, png, Math.max(1, uvW), Math.max(1, uvH)));
             }

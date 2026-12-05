@@ -41,6 +41,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
     private org.illustro.picore.screen.PiScreenService screens;
     private org.illustro.picore.model.PiModelService models;
     private org.illustro.picore.pack.PiPackService packs;
+    private volatile org.illustro.picore.skills.PiSkillsService skills;   // built on first getSkills() (ADR 0121)
 
     public static PiCore getInstance() {
         return instance;
@@ -86,6 +87,24 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
     /** Extra per-player resource packs on top of the server's main pack, or null when {@code modules.packs} is off. Also a Bukkit service. */
     public org.illustro.picore.pack.PiPacks getPacks() {
         return packs;
+    }
+
+    /**
+     * Data-driven skill kits (ADR 0121), or null when {@code modules.skills} is off. Built on the FIRST call - a
+     * server where no plugin asks never parses a kit, registers a listener or runs a task for it.
+     */
+    public org.illustro.picore.skills.PiSkills getSkills() {
+        var s = skills;
+        if (s != null || !isEnabled() || !getConfig().getBoolean("modules.skills", true)) return s;
+        synchronized (this) {
+            if (skills == null) {
+                skills = new org.illustro.picore.skills.PiSkillsService(this);
+                getServer().getServicesManager().register(org.illustro.picore.skills.PiSkills.class, skills, this,
+                        org.bukkit.plugin.ServicePriority.Normal);
+                getLogger().info("[PiSkills] Started on demand.");
+            }
+            return skills;
+        }
     }
 
     /** Shared ffmpeg/yt-dlp locator, or null when {@code modules.audio} is off. */
@@ -224,6 +243,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
             models.shutdown();
             models = null;
         }
+        if (skills != null) { skills.shutdown(); skills = null; }
         if (packs != null) { packs.shutdown(); packs = null; }
         if (cinemas != null) { cinemas.shutdown(); cinemas = null; }
         if (cinematic != null) {
@@ -283,6 +303,9 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
             case "pack":
                 return packsCommand(sender, args);
 
+            case "skills":
+                return skillsCommand(sender, args);
+
             case "settings":
                 if (!(sender instanceof Player p)) {
                     sender.sendMessage(ChatColor.RED + "Settings GUI can only be opened by players.");
@@ -303,9 +326,36 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
                 return true;
 
             default:
-                sender.sendMessage(ChatColor.RED + "Unknown argument. Usage: /picore [status | gui | settings | packs | cinema | check | update | reload]");
+                sender.sendMessage(ChatColor.RED + "Unknown argument. Usage: /picore [status | gui | settings | packs | skills | cinema | check | update | reload]");
                 return true;
         }
+    }
+
+    /** {@code /picore skills [list | check <kit> | reload <kit>]} - never starts the module just to show status. */
+    private boolean skillsCommand(CommandSender sender, String[] args) {
+        String op = args.length > 1 ? args[1].toLowerCase() : "";
+        if (skills == null && !op.equals("check") && !op.equals("list")) {
+            sender.sendMessage(ChatColor.GRAY + "PiSkills is not running (no plugin has asked for it yet).");
+            return true;
+        }
+        var s = (org.illustro.picore.skills.PiSkillsService) getSkills();
+        if (s == null) { sender.sendMessage(ChatColor.RED + "PiSkills is off (modules.skills: false)."); return true; }
+        switch (op) {
+            case "list" -> sender.sendMessage(ChatColor.AQUA + "Kits: " + ChatColor.WHITE + String.join(", ", s.kitIds()));
+            case "check" -> {
+                if (args.length < 3) { sender.sendMessage(ChatColor.RED + "/picore skills check <kit>"); return true; }
+                for (String line : s.check(args[2])) sender.sendMessage(ChatColor.GRAY + "• " + line);
+            }
+            case "reload" -> {
+                if (args.length < 3) { sender.sendMessage(ChatColor.RED + "/picore skills reload <kit>"); return true; }
+                s.reload(args[2]);
+                sender.sendMessage(ChatColor.GREEN + "Kit '" + args[2] + "' will be re-read on its next use (kits in use are kept).");
+            }
+            default -> {
+                for (String line : s.describe().split("\n")) sender.sendMessage(ChatColor.GRAY + line);
+            }
+        }
+        return true;
     }
 
     private void sendCompatibilityStatus(CommandSender sender) {
@@ -338,7 +388,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            List<String> subs = List.of("status", "gui", "settings", "check", "update", "reload", "cinema", "packs");
+            List<String> subs = List.of("status", "gui", "settings", "check", "update", "reload", "cinema", "packs", "skills");
             String prefix = args[0].toLowerCase();
             List<String> matched = new ArrayList<>();
             for (String s : subs) {
