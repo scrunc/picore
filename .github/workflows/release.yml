@@ -30,6 +30,26 @@ jobs:
         working-directory: source
         run: mvn -B -q -DskipTests package
 
+      # Trojan scan - same test as https://trojan-scanner.ajg0702.us (a jar whose raw bytes contain "l/M/x"
+      # carries the l/M/x trojan). Scans every jar in the workspace (this build, deps, libs/) and fails the run
+      # BEFORE anything is uploaded or released. The build itself also runs this check (pom/gradle trojanScan).
+      - name: Trojan scan (l/M/x)
+        run: |
+          found=0; n=0
+          while IFS= read -r -d '' j; do
+            n=$((n+1))
+            if grep -a -q -F 'l/M/x' "$j"; then
+              echo "::error file=$j::l/M/x trojan signature found in $j"; found=1
+              echo "- :x: \`$j\` - **l/M/x trojan detected**" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "clean  $j"
+            fi
+          done < <(find . -name '*.jar' -not -path './.git/*' -print0)
+          [ "$n" -gt 0 ] || { echo "::error::No jars found to scan"; exit 1; }
+          [ "$found" -eq 0 ] && echo "Trojan scan: $n jar(s) clean (no l/M/x signature)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Scanned $n jar(s)."
+          exit $found
+
       - uses: actions/upload-artifact@v4
         with:
           name: PiCore

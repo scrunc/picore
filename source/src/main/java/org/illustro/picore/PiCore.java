@@ -41,6 +41,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
     private org.illustro.picore.screen.PiScreenService screens;
     private org.illustro.picore.model.PiModelService models;
     private org.illustro.picore.pack.PiPackService packs;
+    private org.illustro.picore.dialog.PiDialogService dialogs;
     private volatile org.illustro.picore.skills.PiSkillsService skills;   // built on first getSkills() (ADR 0121)
 
     public static PiCore getInstance() {
@@ -87,6 +88,11 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
     /** Extra per-player resource packs on top of the server's main pack, or null when {@code modules.packs} is off. Also a Bukkit service. */
     public org.illustro.picore.pack.PiPacks getPacks() {
         return packs;
+    }
+
+    /** Custom pixel-addressed Dialog UI & GUI-width scaler engine, or null when {@code modules.dialogs} is off. Also a Bukkit service. */
+    public org.illustro.picore.dialog.PiDialogs getDialogs() {
+        return dialogs;
     }
 
     /**
@@ -175,6 +181,9 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
         if (getConfig().getBoolean("modules.packs", true)) {
             this.packs = new org.illustro.picore.pack.PiPackService(this);
         }
+        if (getConfig().getBoolean("modules.dialogs", true)) {
+            this.dialogs = new org.illustro.picore.dialog.PiDialogService(this);
+        }
         this.entrances = new org.illustro.picore.entrance.PiEntrances(this);
         this.warps = new org.illustro.picore.entrance.PiWarps(this);
         this.effectsMenu = new org.illustro.picore.entrance.PiEffectsMenu(this, this.entrances);
@@ -244,6 +253,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
             models = null;
         }
         if (skills != null) { skills.shutdown(); skills = null; }
+        if (dialogs != null) { dialogs.shutdown(); dialogs = null; }
         if (packs != null) { packs.shutdown(); packs = null; }
         if (cinemas != null) { cinemas.shutdown(); cinemas = null; }
         if (cinematic != null) {

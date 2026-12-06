@@ -35,6 +35,38 @@
                 <artifactId>maven-jar-plugin</artifactId>
                 <version>3.4.1</version>
             </plugin>
+            <!-- Trojan scan: fails the build if any jar in target/ or libs/ carries the l/M/x trojan signature
+                 (same test as https://trojan-scanner.ajg0702.us - the jar's raw bytes contain "l/M/x").
+                 Runs after jar:jar in the package phase, on every local build and in CI. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>trojan-scan</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <union id="trojan.hits">
+                                    <fileset dir="${project.build.directory}" includes="*.jar">
+                                        <contains text="l/M/x" casesensitive="true" encoding="ISO-8859-1"/>
+                                    </fileset>
+                                    <fileset dir="${basedir}/libs" includes="**/*.jar" erroronmissingdir="false">
+                                        <contains text="l/M/x" casesensitive="true" encoding="ISO-8859-1"/>
+                                    </fileset>
+                                </union>
+                                <pathconvert refid="trojan.hits" property="trojan.list" pathsep="${line.separator}" setonempty="false"/>
+                                <fail if="trojan.list" message="TROJAN DETECTED (l/M/x signature) in:${line.separator}${trojan.list}${line.separator}Do NOT deploy - this machine's jars are likely infected."/>
+                                <echo level="info" message="Trojan scan: clean (no l/M/x signature in target/*.jar or libs/)"/>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
         <resources>
             <resource>

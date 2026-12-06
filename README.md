@@ -46,6 +46,12 @@ PiCore provides the unified architecture for all custom plugins across the serve
    - `MediaTools` locates a shared `ffmpeg` / `yt-dlp` in `plugins/PiCore/bin/`, so one copy serves every plugin.
    - Simple Voice Chat is optional: without it the service stays registered and consumers simply play silent.
 
+7. **PiDialogs — Pixel-Addressed Custom Dialog UI & GUI-Width Scaler** (`org.illustro.picore.dialog`, toggle `modules.dialogs`)
+   - Renders full custom textured UI screens (cards, buttons, stat bars, weapon/item art, outlined text, live refresh) inside Paper 1.21.6+ native Dialogs (`player.showDialog` + `PlayerCustomClickEvent`), with automatic chest-menu fallback for Bedrock and older clients.
+   - `PiGlyphPack` compiles external PNGs or procedural `BufferedImage` art into standard vanilla pack files (`assets/<ns>/textures/dialog/*` + `font/*.json`), deployable via **ItemsAdder**, **Nexo**, a **merged game pack**, or **`PiPacks`** auto-host.
+   - `PiDialogScaler` detects client GUI width via a core text shader probe (`2.0 / ProjMat[0][0]`) + ping/pong frame-time A/B sampling so dialogs automatically adapt shape between **Wide** and **Compact** layouts.
+   - See [DIALOGS.md](DIALOGS.md) for the full API reference and pack integration guide.
+
 ---
 
 ### Commands & Permissions

@@ -7,10 +7,10 @@
     "download_notice": "Download update from your customer portal or DevsDiary distribution channel."
   },
   "PixelUtilities": {
-    "latest": "0.1.9",
-    "min_core_version": "1.6.0",
+    "latest": "0.1.11",
+    "min_core_version": "1.8.0",
     "mandatory": false,
-    "notes": "Adds tagged vanilla Showcase displays with Axiom editing and per-viewer scene conditions.",
+    "notes": "Welcome Camp door: a closed double door in the welcome set swings open on left click and walks the camera through before returning to the game; showcase reload and element reload from the console.",
     "download_notice": "Download update from your customer portal or DevsDiary distribution channel."
   }
 }

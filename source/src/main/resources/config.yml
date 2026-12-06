@@ -25,6 +25,8 @@ modules:
   # PiPacks — small extra resource packs pushed on top of the server's main pack per player (e.g. one
   # minigame's models) and taken off again. Settings under packs: below.
   packs: true
+  # PiDialogs — pixel-addressed custom Dialog UI screens + GUI-width scaler delivered via PiPacks.
+  dialogs: true
 
 # PiPacks: plugins register a pack zip, PiCore hosts it and pushes it to players on request (1.20.3+ clients
 # stack several server packs; Bedrock / older clients are reported as UNSUPPORTED). Zips dropped into
