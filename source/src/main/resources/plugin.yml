@@ -1,5 +1,5 @@
 name: PiCore
-version: 1.8.0
+version: 1.8.1
 main: org.illustro.picore.PiCore
 api-version: '1.21'
 # Minecraft versions this build runs on ("<min> - <max>", max may be "latest"). The release workflow copies it

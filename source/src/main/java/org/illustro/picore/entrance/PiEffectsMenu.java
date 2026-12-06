@@ -120,6 +120,27 @@ public final class PiEffectsMenu implements TabExecutor, Listener {
         return p != null && p.isEnabled() && p.getConfig().getBoolean(path, def);
     }
 
+    /** PixelUtilities' walk-through portal entrances (/tpportal): on only where its module is enabled. */
+    private static boolean portalsAvailable(Player player) {
+        return moduleEnabled("PixelUtilities", "modules.entrance.enabled", false)
+                && player.hasPermission("pixelutilities.entrance");
+    }
+
+    private static PiButton portalButton() {
+        return PiButton.create(Material.END_PORTAL_FRAME, "&b&lPortal Entrance",
+                        "&7Open a walk-through portal for",
+                        "&7/rtp and /tpa instead of an effect.",
+                        "&7Pick its shape, the scene inside,",
+                        "&7a screen transition and who may enter.",
+                        "",
+                        "&eClick to set up")
+                .glow(true)
+                .onClick((p, e) -> {
+                    p.closeInventory();
+                    p.performCommand("tpportal");
+                });
+    }
+
     private boolean isFinishersAvailable() {
         return Bukkit.getPluginManager().isPluginEnabled("MorphicGames");
     }
@@ -166,6 +187,7 @@ public final class PiEffectsMenu implements TabExecutor, Listener {
 
         menu.button(31, PiButton.create(Material.BARRIER, "&cClose")
                 .onClick((p, e) -> p.closeInventory()));
+        if (portalsAvailable(player)) menu.button(29, portalButton());
         menu.open(player);
     }
 
@@ -220,7 +242,7 @@ public final class PiEffectsMenu implements TabExecutor, Listener {
         }
 
         pages.put(player.getUniqueId(), page);
-        PiPaginatedMenu.<EntranceStyle>create("&8» &6" + slot.title + " &8(%page%/%max_pages%)", PiLayout.FRAMED_6ROW,
+        PiPaginatedMenu<EntranceStyle> paged = PiPaginatedMenu.<EntranceStyle>create("&8» &6" + slot.title + " &8(%page%/%max_pages%)", PiLayout.FRAMED_6ROW,
                         style -> entranceButton(player, slot, style, eq))
                 .items(ordered)
                 .borderPane(Material.BLACK_STAINED_GLASS_PANE)
@@ -228,8 +250,9 @@ public final class PiEffectsMenu implements TabExecutor, Listener {
                 .onPageChange((p, newPage) -> pages.put(p.getUniqueId(), newPage))
                 .onReturn(this::openHub)
                 .toolbar(50, PiButton.create(Material.BARRIER, "&cClose")
-                        .onClick((p, e) -> p.closeInventory()))
-                .openPage(player, page);
+                        .onClick((p, e) -> p.closeInventory()));
+        if ((slot == Slot.RTP || slot == Slot.TPA) && portalsAvailable(player)) paged.toolbar(47, portalButton());
+        paged.openPage(player, page);
     }
 
     private PiButton entranceButton(Player player, Slot slot, EntranceStyle style, EntranceStyle equipped) {
