@@ -1,0 +1,175 @@
+# BMS New - the grand tour (PiCore 1.9 cinematic v3). Plays as the Welcome Camp "Tutorials & Tours" film.
+name: BMS Grand Tour
+world: spawn
+skippable: true
+body-double: false
+letterbox: true
+fade-in: 40
+fade-out: 36
+time: {from: 10800, to: 12550}        # late afternoon gliding into a sunset (viewer-only sky)
+weather: clear
+music: {sound: minecraft:music_disc.creator, volume: 0.55, pitch: 1.0}
+atmosphere: {particle: CHERRY_LEAVES, count: 1, radius: 8}
+sway: 0.035
+hud: {title: "&6&lBMS &f&lTOUR", color: YELLOW}
+
+shots:
+  # 1 ─ the whole archipelago from the south-east, sweeping round to the east
+  - chapter: Welcome
+    type: orbit
+    center: [240, 82, 200]
+    radius: [178, 150]
+    height: [72, 50]
+    angle: [-28, -72]
+    look: [240, 86, 196]
+    ticks: 280
+    ease: in_out
+    title: {title: "&6&lBMS &f&lNEW", subtitle: "&7Bangladesh Minecraft Society", at: 50, stay: 90, fade-out: 24}
+    captions:
+      - {at: 170, speaker: "&d&lNila", text: "Hey {player}! Let me show you around before you jump in.", ticks: 100}
+
+  # 2 ─ crane down onto the compass plaza and the NPC ring
+  - chapter: The Plaza
+    type: orbit
+    center: [246, 82, 193]
+    radius: [36, 15]
+    height: [30, 7]
+    angle: [35, -35]
+    look: [249, 83, 192]
+    ticks: 240
+    ease: in_out
+    transition: fade
+    transition-ticks: 16
+    load-ticks: 14
+    captions:
+      - {at: 16, speaker: "&d&lNila", text: "Every journey starts on this plaza.", ticks: 70}
+      - {at: 120, speaker: "&d&lNila", text: "Ranks, daily rewards, and a portal into the wild, all right here.", ticks: 110}
+    callouts:
+      - {at: 70, pos: [254.3, 85.6, 185.6], text: "&e✦ Ranks & Battle Pass", sub: "&7perks and rewards", ticks: 150}
+      - {at: 100, pos: [257.2, 85.6, 199.2], text: "&a✦ Daily Rewards", sub: "&7claim one every day", ticks: 130}
+      - {at: 130, pos: [258.5, 84.6, 190.5], text: "&b✦ Random Teleport", sub: "&7straight into the wild", ticks: 105}
+
+  # 3 ─ beneath the great pale tree: the dungeon gates
+  - chapter: Dungeon Gates
+    type: dolly
+    from: [264, 95.5, 190]
+    to: [264, 88.5, 173]
+    look-from: [264, 86, 156]
+    look-to: [264, 85.5, 159]
+    ticks: 220
+    ease: out_sine
+    transition: fade
+    transition-ticks: 14
+    load-ticks: 6
+    captions:
+      - {at: 20, speaker: "&d&lNila", text: "Three dungeon gates sleep under the pale tree.", ticks: 80}
+      - {at: 110, speaker: "&d&lNila", text: "Hold your key, gather a party - the Boss Gatekeeper waits nearby.", ticks: 105}
+    callouts:
+      - {at: 40, pos: [255.6, 86.6, 161.2], text: "&6⚔ Shaldorn Keep", sub: "&7medium", ticks: 170}
+      - {at: 60, pos: [263.6, 86.6, 153.4], text: "&c⚔ Hell Dungeon", sub: "&7high", ticks: 150}
+      - {at: 80, pos: [271.5, 86.6, 161.5], text: "&b⚔ Snowcloak", sub: "&7medium", ticks: 130}
+    effects:
+      - {at: 60, type: sound, sound: "minecraft:ambient.cave", volume: 0.35, pitch: 1.2}
+
+  # 4 ─ push in under the crystal canopy to the Wyrmrest crate
+  - chapter: Wyrmrest Crates
+    type: dolly
+    from: [296.5, 87.5, 232]
+    to: [290.4, 83.8, 219.4]
+    look-from: [292.8, 84, 214.2]
+    look-to: [292.8, 82.8, 213.8]
+    ticks: 180
+    ease: out_sine
+    transition: fade
+    transition-ticks: 14
+    load-ticks: 6
+    captions:
+      - {at: 20, speaker: "&d&lNila", text: "Crate keys open Wyrmrest.", ticks: 70}
+      - {at: 95, speaker: "&d&lNila", text: "Fifteen opens earn the first milestone - the Dragon Fossil Helmet.", ticks: 85}
+    callouts:
+      - {at: 55, pos: [292.8, 85.2, 213.8], text: "&d✦ Wyrmrest Crates", sub: "&7milestones every 15 opens", ticks: 120}
+    highlights:
+      - {at: 50, pos: [292.76, 82.15, 213.84], ticks: 125, color: "#E07BFF"}
+    effects:
+      - {at: 52, type: sound, sound: "minecraft:block.amethyst_block.resonate", volume: 0.8, pitch: 1.1}
+
+  # 5 ─ skim the pond toward the Fisherman
+  - chapter: The Pond
+    type: flyover
+    points: [[242, 84, 174], [235, 82.8, 166], [228.5, 82.8, 159], [224, 83.6, 155.4]]
+    look-to: [218.7, 81.8, 147.5]
+    look-blend: 0.5
+    tilt: 5
+    ticks: 170
+    ease: out_sine
+    transition: fade
+    transition-ticks: 14
+    load-ticks: 8
+    captions:
+      - {at: 25, speaker: "&d&lNila", text: "Cast a line at the pond.", ticks: 60}
+      - {at: 90, speaker: "&d&lNila", text: "The Fisherman knows every rare catch in these waters.", ticks: 80}
+    callouts:
+      - {at: 95, pos: [218.7, 84, 147.5], text: "&3✦ Fisherman", sub: "&7fishing, baits & contests", ticks: 75}
+    effects:
+      - {at: 10, type: sound, sound: "minecraft:entity.fish.swim", volume: 0.6, pitch: 1.0}
+
+  # 6 ─ along the sand bridge to the market island
+  - chapter: The Market
+    type: flyover
+    points: [[206, 101, 172], [181, 100, 160], [157, 99, 147], [136, 97, 134]]
+    look-to: [118, 83, 120]
+    look-blend: 0.45
+    ahead: 10
+    tilt: 10
+    ticks: 260
+    ease: in_out
+    transition: fade
+    transition-ticks: 14
+    load-ticks: 14
+    captions:
+      - {at: 30, speaker: "&d&lNila", text: "Over the bridge is the market island.", ticks: 80}
+      - {at: 135, speaker: "&d&lNila", text: "Every stall, the sell menu, and the auction house.", ticks: 110}
+    callouts:
+      - {at: 150, pos: [113.5, 86.5, 112.5], text: "&5✦ Auction House", sub: "&7trade with other players", ticks: 105}
+
+  # 7 ─ a slow crane down over the blossom trees onto the north island
+  - chapter: Jobs & Forge
+    type: dolly
+    from: [262, 134, 152]
+    to: [255, 113, 110]
+    look-from: [253, 96, 92]
+    look-to: [250, 82, 66]
+    ticks: 280
+    ease: in_out
+    transition: fade
+    transition-ticks: 14
+    load-ticks: 14
+    captions:
+      - {at: 30, speaker: "&d&lNila", text: "Up north: pick a job, forge your gear, take on quests.", ticks: 120}
+      - {at: 180, speaker: "&d&lNila", text: "Your job pays you for what you already do.", ticks: 90}
+    callouts:
+      - {at: 120, pos: [254.2, 85, 49.9], text: "&a✦ Jobs", sub: "&7earn while you play", ticks: 155}
+      - {at: 140, pos: [278.4, 85, 62.6], text: "&6✦ Forge", sub: "&7craft and upgrade gear", ticks: 135}
+      - {at: 160, pos: [225.7, 85, 81.7], text: "&e✦ Quests", sub: "&7goals and stories", ticks: 115}
+
+  # 8 ─ ride the sea serpent, then rise into the sunset
+  - chapter: Your Adventure
+    type: flyover
+    points: [[150, 80, 238], [176, 86, 254], [204, 86, 258], [234, 72, 272], [262, 78, 270], [284, 98, 262], [318, 124, 300], [352, 146, 336]]
+    look-to: [240, 86, 196]
+    look-blend: 0.5
+    ahead: 14
+    tilt: 6
+    ticks: 560
+    ease: in_out
+    transition: flash
+    transition-ticks: 18
+    load-ticks: 8
+    title: {title: "&6&lYOUR STORY STARTS NOW", subtitle: "&7Welcome home, &e{player}", at: 400, stay: 110, fade-out: 20}
+    captions:
+      - {at: 40, speaker: "&d&lNila", text: "That's the sky serpent. It guards the whole archipelago.", ticks: 110}
+      - {at: 160, speaker: "&d&lNila", text: "Past it, the Arcadium: minigames, duels and tournaments.", ticks: 110}
+    callouts:
+      - {at: 150, pos: [266, 109, 323], text: "&3✦ Arcadium", sub: "&7minigames, duels & tournaments", ticks: 130}
+    effects:
+      - {at: 398, type: sound, sound: "minecraft:ui.toast.challenge_complete", volume: 0.7, pitch: 1.0}

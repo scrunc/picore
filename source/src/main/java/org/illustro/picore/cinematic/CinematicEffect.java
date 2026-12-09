@@ -23,20 +23,70 @@ public interface CinematicEffect {
         return LegacyComponentSerializer.legacyAmpersand().deserialize(legacy == null ? "" : legacy);
     }
 
-    /** Title + subtitle ({@code &} colour codes). Times in ticks. */
+    /**
+     * Text for one viewer: {@code {player}} becomes their name and PlaceholderAPI placeholders resolve when it's
+     * installed, then {@code &} colours apply.
+     */
+    static Component personal(Player viewer, String legacy) {
+        String s = legacy == null ? "" : legacy;
+        if (viewer != null) {
+            s = s.replace("{player}", viewer.getName());
+            if (s.indexOf('%') >= 0 && org.bukkit.Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+                try { s = me.clip.placeholderapi.PlaceholderAPI.setPlaceholders(viewer, s); } catch (Throwable ignored) { }
+            }
+        }
+        return text(s);
+    }
+
+    /** Title + subtitle ({@code &} colour codes, {@code {player}}). Times in ticks. */
     static CinematicEffect title(String title, String subtitle, int fadeIn, int stay, int fadeOut) {
-        Title t = Title.title(text(title), text(subtitle), Title.Times.times(
-                Duration.ofMillis(fadeIn * 50L), Duration.ofMillis(stay * 50L), Duration.ofMillis(fadeOut * 50L)));
-        return (p, pb) -> p.showTitle(t);
+        Title.Times times = Title.Times.times(Duration.ofMillis(fadeIn * 50L), Duration.ofMillis(stay * 50L), Duration.ofMillis(fadeOut * 50L));
+        return (p, pb) -> p.showTitle(Title.title(personal(p, title), personal(p, subtitle), times));
     }
 
     static CinematicEffect actionBar(String text) {
-        Component c = text(text);
-        return (p, pb) -> p.sendActionBar(c);
+        return (p, pb) -> p.sendActionBar(personal(p, text));
     }
 
     static CinematicEffect sound(Sound sound, float volume, float pitch) {
         return (p, pb) -> p.playSound(p, sound, volume, pitch);
+    }
+
+    /** A sound by key (vanilla or a resource-pack sound) played from {@code at}, or at the viewer when null. */
+    static CinematicEffect sound(String key, org.bukkit.Location at, float volume, float pitch) {
+        org.bukkit.Location l = at == null ? null : at.clone();
+        return (p, pb) -> {
+            if (l != null && l.getWorld() != null && l.getWorld().equals(p.getWorld())) p.playSound(l, key, volume, pitch);
+            else p.playSound(p, key, volume, pitch);
+        };
+    }
+
+    // ---------------------------------------------------------------- v3: the lens, subtitles, labels
+
+    /** Fade the picture to black ({@code alpha} 255) or back ({@code alpha} 0) over {@code ticks}. */
+    static CinematicEffect fade(int alpha, int ticks) { return fade(alpha, 0x000000, ticks); }
+
+    /** Fade the picture to {@code alpha} of colour {@code rgb} (0xFFFFFF = a white flash) over {@code ticks}. */
+    static CinematicEffect fade(int alpha, int rgb, int ticks) { return world(pb -> pb.fade(alpha, rgb, ticks)); }
+
+    /** Cinema bars in ({@code on}) or out. */
+    static CinematicEffect letterbox(boolean on, int ticks) { return world(pb -> pb.letterbox(on, ticks)); }
+
+    /** A typed-out subtitle: "speaker · text" on the action bar ({@code {player}} and placeholders resolve). */
+    static CinematicEffect caption(String speaker, String text, int ticks, boolean typewriter) {
+        return (p, pb) -> pb.caption(p, speaker, text, ticks, typewriter);
+    }
+
+    /** A floating label in the world, seen only by the viewers. */
+    static CinematicEffect callout(org.bukkit.Location at, String title, String subtitle, int ticks) {
+        org.bukkit.Location l = at.clone();
+        return world(pb -> pb.callout(l, title, subtitle, ticks));
+    }
+
+    /** A glowing outline round one block, seen only by the viewers. */
+    static CinematicEffect highlight(org.bukkit.Location at, int ticks, org.bukkit.Color color) {
+        org.bukkit.Location l = at.clone();
+        return world(pb -> pb.highlight(l, ticks, color));
     }
 
     /** Camera jitter for {@code ticks}, up to {@code strength} blocks, fading out. Applies to the whole shot. */

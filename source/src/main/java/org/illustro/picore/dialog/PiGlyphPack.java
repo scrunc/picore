@@ -59,6 +59,8 @@ public final class PiGlyphPack {
     private final Set<Integer> rows = new TreeSet<>();
     private final Map<String, byte[]> extraEntries = new TreeMap<>();
     private final List<JsonObject> overlays = new ArrayList<>();
+    /** Source image sizes of a pack loaded with {@link #fromLayout} (no images on the server). */
+    private final Map<String, int[]> dims = new ConcurrentHashMap<>();
 
     private final Key glyphFont;
     private final Key offsetFont;
@@ -124,19 +126,90 @@ public final class PiGlyphPack {
     }
 
     public boolean has(String texture) {
-        return art.containsKey(texture);
+        return art.containsKey(texture) || dims.containsKey(texture);
+    }
+
+    private int[] size(String texture) {
+        BufferedImage img = image(texture);
+        if (img != null) return new int[]{img.getWidth(), img.getHeight()};
+        return dims.get(texture);
     }
 
     public int height(String texture, Integer overrideHeight) {
         if (overrideHeight != null) return overrideHeight;
-        BufferedImage img = image(texture);
-        return img == null ? 0 : img.getHeight() / density(texture);
+        int[] d = size(texture);
+        return d == null ? 0 : d[1] / density(texture);
     }
 
     public int width(String texture, Integer overrideHeight) {
-        BufferedImage img = image(texture);
-        if (img == null || img.getHeight() <= 0) return 0;
-        return (int) Math.round(img.getWidth() * (double) height(texture, overrideHeight) / img.getHeight());
+        int[] d = size(texture);
+        if (d == null || d[1] <= 0) return 0;
+        return (int) Math.round(d[0] * (double) height(texture, overrideHeight) / d[1]);
+    }
+
+    // ------------------------------------------------------------------ baked packs (glyph map without the images)
+
+    /**
+     * The glyph map of this (primed) pack: every (texture, y, height) -> pieces, the text rows and source sizes. Ship it
+     * inside the baked pack (e.g. {@code assets/<ns>/layout.json}) and rebuild the server side with {@link #fromLayout}.
+     */
+    public synchronized JsonObject layout() {
+        JsonObject root = new JsonObject();
+        root.addProperty("namespace", namespace);
+        JsonArray gl = new JsonArray();
+        for (Map.Entry<GlyphKey, List<GlyphPiece>> e : glyphs.entrySet()) {
+            JsonObject o = new JsonObject();
+            o.addProperty("t", e.getKey().texture());
+            o.addProperty("y", e.getKey().y());
+            if (e.getKey().height() != null) o.addProperty("h", e.getKey().height());
+            JsonArray ps = new JsonArray();
+            for (GlyphPiece p : e.getValue()) {
+                JsonArray a = new JsonArray();
+                a.add(p.text());
+                a.add(p.dx());
+                a.add(p.advance());
+                ps.add(a);
+            }
+            o.add("p", ps);
+            gl.add(o);
+        }
+        root.add("glyphs", gl);
+        JsonArray rs = new JsonArray();
+        for (int r : rows) rs.add(r);
+        root.add("rows", rs);
+        JsonObject ds = new JsonObject();
+        for (String t : art.keySet()) {
+            int[] d = size(t);
+            if (d == null) continue;
+            JsonArray a = new JsonArray();
+            a.add(d[0]);
+            a.add(d[1]);
+            ds.add(t, a);
+        }
+        root.add("dims", ds);
+        return root;
+    }
+
+    /** A sealed, server-side-only pack from {@link #layout()}: draws with the glyphs a game pack already ships. */
+    public static PiGlyphPack fromLayout(JsonObject root) {
+        PiGlyphPack p = new PiGlyphPack(root.get("namespace").getAsString());
+        for (var el : root.getAsJsonArray("glyphs")) {
+            JsonObject o = el.getAsJsonObject();
+            List<GlyphPiece> pieces = new ArrayList<>();
+            for (var pe : o.getAsJsonArray("p")) {
+                JsonArray a = pe.getAsJsonArray();
+                pieces.add(new GlyphPiece(a.get(0).getAsString(), a.get(1).getAsInt(), a.get(2).getAsInt()));
+            }
+            p.glyphs.put(new GlyphKey(o.get("t").getAsString(), o.get("y").getAsInt(), o.has("h") ? o.get("h").getAsInt() : null),
+                    List.copyOf(pieces));
+        }
+        for (var r : root.getAsJsonArray("rows")) p.rows.add(r.getAsInt());
+        for (Map.Entry<String, com.google.gson.JsonElement> e : root.getAsJsonObject("dims").entrySet()) {
+            JsonArray a = e.getValue().getAsJsonArray();
+            p.dims.put(e.getKey(), new int[]{a.get(0).getAsInt(), a.get(1).getAsInt()});
+        }
+        p.sealed = true;
+        return p;
     }
 
     public synchronized List<GlyphPiece> glyphs(String texture, int y, Integer overrideHeight) {
@@ -211,8 +284,10 @@ public final class PiGlyphPack {
 
         List<GlyphPiece> pieces = new ArrayList<>();
         // Tile into <= MAX_SIZE chunks if needed so Minecraft bitmap font ascent/height limits are never hit
-        int tileSrcW = Math.max(1, (int) Math.floor(MAX_SIZE / Math.max(0.01, scaleX)));
-        int tileSrcH = Math.max(1, (int) Math.floor(MAX_SIZE / Math.max(0.01, scaleY)));
+        // a tile must fit the client's 256 px font atlas in TEXTURE pixels too (bigger = drawn as the missing glyph,
+        // which also breaks every advance after it): _2x art and downscaled sources were the cases that overflowed
+        int tileSrcW = Math.max(1, Math.min(MAX_SIZE, (int) Math.floor(MAX_SIZE / Math.max(0.01, scaleX))));
+        int tileSrcH = Math.max(1, Math.min(MAX_SIZE, (int) Math.floor(MAX_SIZE / Math.max(0.01, scaleY))));
 
         for (int sy = 0; sy < srcH; sy += tileSrcH) {
             int sh = Math.min(tileSrcH, srcH - sy);

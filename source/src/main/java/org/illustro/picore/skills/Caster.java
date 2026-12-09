@@ -38,6 +38,12 @@ public final class Caster {
     public Player player() { return entity instanceof Player p ? p : null; }
     public Kit kit() { return kit; }
     public double dealt() { return dealt; }
+
+    /** Length of {@code skill}'s last cooldown in ticks (0 = never used / none). */
+    public long cooldownLength(String skill) {
+        int i = kit.skillIndex(skill);
+        return i < 0 ? 0 : cdLength[i];
+    }
     public String feed() { return feed; }
     public void feed(String text) { this.feed = text; }
 

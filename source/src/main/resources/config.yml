@@ -111,3 +111,23 @@ updater:
   # Optional: GitHub Personal Access Token (PAT) for private repositories or avoiding rate limits
   # Can also be set via system environment variable GITHUB_TOKEN or plugins/picore.token
   github-token: ""
+
+# PiCinematic camera engine (modules.cinematic). Films live in plugins/PiCore/cinematics/<id>.yml;
+# /picore cinema info <id> prints their length and chapters.
+cinematic:
+  # Load the chunks along a film's camera path before it plays.
+  preload-chunks: true
+  # Clients older than this protocol never get a body double (Mannequins arrived in 1.21.9 = 773).
+  body-double-min-protocol: 773
+  # The lens: letterbox bars and fades drawn as camera overlays from a small tour pack (PiCore:cinema, built
+  # into plugins/PiCore/cinema/ and pushed by PiPacks - needs packs.http). They sit under chat, the scoreboard
+  # and boss bars. Players without the pack (declined, Bedrock, old client) see the film without them.
+  lens:
+    enabled: true
+    # Height of each bar as a fraction of the screen (0.12 is close to a 2.39:1 frame on 16:9).
+    bar-height: 0.12
+    # Send the tour pack right after a player's main server pack has loaded, so no film waits for it.
+    preload-on-join: true
+    # true = the lens art is part of the server's own pack: PiCore writes it to plugins/PiCore/cinema/lens-pack/ for
+    # ItemsAdder's merge_other_plugins_resourcepacks_folders (then /iazip) and never sends a second pack.
+    in-server-pack: false

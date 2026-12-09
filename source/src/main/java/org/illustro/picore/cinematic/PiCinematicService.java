@@ -47,6 +47,7 @@ public final class PiCinematicService implements PiCinematic, Listener {
         this.doubleTag = new NamespacedKey(plugin, "cinematic_double");
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         plugin.getServer().getServicesManager().register(PiCinematic.class, this, plugin, ServicePriority.Normal);
+        exportLensFolder();
         int swept = 0;
         for (World w : Bukkit.getWorlds()) for (Mannequin m : w.getEntitiesByClass(Mannequin.class)) if (isDouble(m)) { m.remove(); swept++; }
         plugin.getLogger().info("[PiCinematic] Camera engine ready." + (swept > 0 ? " Swept " + swept + " stray body double(s)." : ""));
@@ -56,6 +57,96 @@ public final class PiCinematicService implements PiCinematic, Listener {
         for (Playback pb : new ArrayList<>(running)) pb.stop();
         HandlerList.unregisterAll(this);
         plugin.getServer().getServicesManager().unregister(PiCinematic.class, this);
+    }
+
+    // ---- the tour pack: letterbox + fade overlays (PiCore:cinema), pushed per viewer through PiPacks
+
+    private org.illustro.picore.pack.PiPacks.Pack lensPack;
+    private boolean lensPackTried;
+
+    /** The registered tour pack, built on first use (null when the packs module or its HTTP host is off). */
+    private org.illustro.picore.pack.PiPacks.Pack lensPack() {
+        if (lensPack != null || lensPackTried) return lensPack;
+        lensPackTried = true;
+        if (!plugin.getConfig().getBoolean("cinematic.lens.enabled", true)) return null;
+        if (!(plugin instanceof org.illustro.picore.PiCore core) || core.getPacks() == null) return null;
+        try {
+            java.io.File zip = new java.io.File(plugin.getDataFolder(), "cinema/lens-pack.zip");
+            CinematicLens.buildPack(zip, Math.max(0.03, Math.min(0.3, plugin.getConfig().getDouble("cinematic.lens.bar-height", 0.12))));
+            lensPack = core.getPacks().register(plugin, CinematicLens.PACK_ID, zip);
+            if (lensPack == null) plugin.getLogger().warning("[PiCinematic] tour pack not hosted (packs.http) - films play without bars and fades.");
+        } catch (java.io.IOException | RuntimeException ex) {
+            plugin.getLogger().warning("[PiCinematic] couldn't build the tour pack: " + ex);
+        }
+        return lensPack;
+    }
+
+    private org.illustro.picore.pack.PiPacks packs() {
+        return plugin instanceof org.illustro.picore.PiCore core ? core.getPacks() : null;
+    }
+
+    /**
+     * {@code cinematic.lens.in-server-pack: true}: the lens art ships inside the server's own pack (e.g. merged by
+     * ItemsAdder from {@code plugins/PiCore/cinema/lens-pack/}), so PiCore never pushes a second pack for it.
+     */
+    private boolean inServerPack() {
+        return plugin.getConfig().getBoolean("cinematic.lens.in-server-pack", false);
+    }
+
+    /** Writes the lens art unpacked to plugins/PiCore/cinema/lens-pack/ (for ItemsAdder's merge list). */
+    void exportLensFolder() {
+        if (!inServerPack() || !plugin.getConfig().getBoolean("cinematic.lens.enabled", true)) return;
+        try {
+            java.io.File zip = new java.io.File(plugin.getDataFolder(), "cinema/lens-pack.zip");
+            CinematicLens.buildPack(zip, Math.max(0.03, Math.min(0.3, plugin.getConfig().getDouble("cinematic.lens.bar-height", 0.12))));
+            java.io.File dir = new java.io.File(plugin.getDataFolder(), "cinema/lens-pack");
+            int n = 0;
+            try (var zin = new java.util.zip.ZipInputStream(new java.io.FileInputStream(zip))) {
+                java.util.zip.ZipEntry e;
+                while ((e = zin.getNextEntry()) != null) {
+                    if (e.isDirectory() || e.getName().contains("..")) continue;
+                    java.io.File out = new java.io.File(dir, e.getName());
+                    out.getParentFile().mkdirs();
+                    byte[] data = zin.readAllBytes();
+                    if (out.isFile() && java.util.Arrays.equals(java.nio.file.Files.readAllBytes(out.toPath()), data)) continue;
+                    java.nio.file.Files.write(out.toPath(), data);
+                    n++;
+                }
+            }
+            plugin.getLogger().info("[PiCinematic] lens art in plugins/" + plugin.getName() + "/cinema/lens-pack "
+                    + (n > 0 ? "updated (" + n + " file(s)): merge it into the server pack (ItemsAdder: /iazip)." : "is up to date."));
+        } catch (java.io.IOException | RuntimeException ex) {
+            plugin.getLogger().warning("[PiCinematic] couldn't write the lens folder: " + ex);
+        }
+    }
+
+    boolean hasLensPack(Player p) {
+        if (inServerPack()) return plugin.getConfig().getBoolean("cinematic.lens.enabled", true);
+        var pack = lensPack(); var packs = packs();
+        return pack != null && packs != null && packs.isLoaded(p, plugin, CinematicLens.PACK_ID);
+    }
+
+    /** Start sending the tour pack to {@code p} unless they have it, can't take it, or already said no. */
+    private boolean pushLensPack(Player p) {
+        if (inServerPack()) return false;                                      // it's in the main pack already
+        var pack = lensPack(); var packs = packs();
+        if (pack == null || packs == null || !packs.supports(p)) return false;
+        var st = packs.status(p, plugin, CinematicLens.PACK_ID);
+        if (st == org.illustro.picore.pack.PackStatus.LOADED || st == org.illustro.picore.pack.PackStatus.PENDING) return st == org.illustro.picore.pack.PackStatus.PENDING;
+        if (st == org.illustro.picore.pack.PackStatus.DECLINED || st == org.illustro.picore.pack.PackStatus.UNSUPPORTED) return false;
+        packs.load(p, plugin, CinematicLens.PACK_ID, true);                     // kept for the session: one reload only
+        return true;
+    }
+
+    /** Preload the tour pack once the player's main server pack is on, so a film never waits for it. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPackLoaded(org.bukkit.event.player.PlayerResourcePackStatusEvent e) {
+        if (e.getStatus() != org.bukkit.event.player.PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED) return;
+        if (inServerPack() || !plugin.getConfig().getBoolean("cinematic.lens.preload-on-join", true)) return;
+        var pack = lensPack();
+        if (pack == null || pack.uuid().equals(e.getID())) return;
+        Player p = e.getPlayer();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline() && !active.containsKey(p.getUniqueId())) pushLensPack(p); }, 40L);
     }
 
     // ---- crash safety: what a viewer had is also written on the player, so a crash mid-shot can't strand them
@@ -210,10 +301,145 @@ public final class PiCinematicService implements PiCinematic, Listener {
         private final java.util.Set<CinematicActor> actorDone = new java.util.HashSet<>();
         private int shakeLeft, shakeTotal;
         private double shakeStrength;
+        // ---- v3: the lens, the chapter HUD, subtitles, floating labels, outlines
+        private CinematicLens lens;
+        private final java.util.Set<UUID> packWait = new java.util.HashSet<>();   // viewers still loading the tour pack
+        private net.kyori.adventure.bossbar.BossBar hud;
+        private Cinematic.Chapter hudChapter;
+        private record Caption(String speaker, String text, int start, int end, boolean typewriter) { }
+        private final Map<UUID, Caption> captions = new HashMap<>();
+        private final Map<UUID, Integer> captionShown = new HashMap<>();
+        private record Label(org.bukkit.entity.Display display, int born, int end, float scale) { }
+        private final List<Label> labels = new ArrayList<>();
+        private final java.util.Random rng = new java.util.Random();
 
         Playback(Cinematic shot, Runnable onEnd) {
             this.shot = shot;
             this.onEnd = onEnd;
+        }
+
+        private CinematicStyle style() { return shot.style(); }
+
+        /** Viewer-only sky, weather, music and chapter bar. Also for late joiners. */
+        private void applyStyle(Player p, boolean music) {
+            CinematicStyle s = style();
+            if (s.changesSky()) p.setPlayerTime(s.timeAt(shot.length() <= 0 ? 0 : tick / (double) shot.length()), false);
+            if ("clear".equalsIgnoreCase(s.weather())) p.setPlayerWeather(org.bukkit.WeatherType.CLEAR);
+            else if ("rain".equalsIgnoreCase(s.weather())) p.setPlayerWeather(org.bukkit.WeatherType.DOWNFALL);
+            if (hud != null) p.showBossBar(hud);
+            if (music && s.hasMusic()) p.playSound(p, s.music(), org.bukkit.SoundCategory.RECORDS, s.musicVolume(), s.musicPitch());
+        }
+
+        private void unapplyStyle(Player p) {
+            CinematicStyle s = style();
+            if (s.changesSky()) p.resetPlayerTime();
+            if (!s.weather().isBlank()) p.resetPlayerWeather();
+            if (hud != null) p.hideBossBar(hud);
+            if (s.hasMusic()) p.stopSound(s.music(), org.bukkit.SoundCategory.RECORDS);
+            if (captions.remove(p.getUniqueId()) != null) p.sendActionBar(Component.empty());
+            captionShown.remove(p.getUniqueId());
+        }
+
+        private Component hudTitle() {
+            String chapter = hudChapter == null ? "" : hudChapter.name();
+            String t = style().hudTitle().isBlank() ? "" : style().hudTitle();
+            String line = t + (!t.isEmpty() && !chapter.isEmpty() ? " &8· " : "") + (chapter.isEmpty() ? "" : "&f" + chapter)
+                    + (shot.skippable() ? "   &8⇧ sneak to skip" : "");
+            return CinematicEffect.personal(null, line);
+        }
+
+        private void tickHud() {
+            if (hud == null) return;
+            Cinematic.Chapter c = shot.chapterAt(tick);
+            if (c != hudChapter) { hudChapter = c; hud.name(hudTitle()); }
+            if (tick % 4 == 0) hud.progress((float) Math.max(0, Math.min(1, tick / (double) Math.max(1, shot.length()))));
+        }
+
+        /** Petals, ash, motes ... drifting through the frame, just ahead of the lens (viewers only). */
+        private void tickAtmosphere(Location pose, List<Player> vs) {
+            CinematicStyle s = style();
+            if (s.atmosphere() == null || s.atmosphereCount() <= 0) return;
+            double r = Math.max(1, s.atmosphereRadius());
+            org.bukkit.util.Vector ahead = pose.getDirection().multiply(r * 0.6);
+            for (int i = 0; i < s.atmosphereCount(); i++) {
+                Location at = pose.clone().add(ahead).add((rng.nextDouble() - 0.5) * 2 * r, (rng.nextDouble() - 0.3) * r, (rng.nextDouble() - 0.5) * 2 * r);
+                for (Player p : vs) {
+                    try { p.spawnParticle(s.atmosphere(), at, 1, 0.1, 0.1, 0.1, 0.005); } catch (RuntimeException ignored) { }
+                }
+            }
+        }
+
+        private void tickCaptions(List<Player> vs) {
+            for (Player p : vs) {
+                Caption c = captions.get(p.getUniqueId());
+                if (c == null) continue;
+                if (tick >= c.end) {
+                    captions.remove(p.getUniqueId());
+                    captionShown.remove(p.getUniqueId());
+                    p.sendActionBar(Component.empty());
+                    continue;
+                }
+                int visible = visibleLength(c.text);
+                int shown = c.typewriter ? Math.min(visible, (int) Math.ceil((tick - c.start + 1) * 1.6)) : visible;
+                Integer last = captionShown.get(p.getUniqueId());
+                boolean typing = last == null || shown != last;
+                if (!typing && (tick - c.start) % 20 != 0) continue;                // hold: refresh before it fades
+                captionShown.put(p.getUniqueId(), shown);
+                String speaker = c.speaker == null || c.speaker.isBlank() ? "" : c.speaker + " &8· &f";
+                p.sendActionBar(CinematicEffect.personal(p, speaker + prefix(c.text, shown)));
+                if (typing && c.typewriter && shown < visible && shown % 3 == 0)
+                    p.playSound(p, Sound.BLOCK_NOTE_BLOCK_HAT, 0.06f, 1.9f);
+            }
+        }
+
+        /** Characters a reader sees in a & coloured string ({player} counts as a name's worth). */
+        private static int visibleLength(String s) { return prefixVisible(s, Integer.MAX_VALUE).length(); }
+
+        private static String prefix(String s, int n) { return new String(prefixVisible(s, n).text); }
+
+        private record Cut(char[] text, int length) { }
+
+        private static Cut prefixVisible(String s, int n) {
+            StringBuilder out = new StringBuilder();
+            int seen = 0;
+            for (int i = 0; i < s.length(); i++) {
+                char ch = s.charAt(i);
+                if (ch == '&' && i + 1 < s.length()) { out.append(ch).append(s.charAt(++i)); continue; }
+                if (ch == '{') {                                     // keep {player} whole
+                    int close = s.indexOf('}', i);
+                    if (close > i) {
+                        if (seen >= n) break;
+                        out.append(s, i, close + 1); seen += 6; i = close; continue;
+                    }
+                }
+                if (seen >= n) break;
+                out.append(ch);
+                seen++;
+            }
+            return new Cut(out.toString().toCharArray(), seen);
+        }
+
+        private void tickLabels() {
+            for (Label l : new ArrayList<>(labels)) {
+                var d = l.display;
+                if (!d.isValid()) { labels.remove(l); continue; }
+                if (tick == l.born + 1) scaleLabel(d, l.scale, 7);
+                else if (tick == l.end - 6) scaleLabel(d, 0.001f, 6);
+                else if (tick >= l.end) { d.remove(); labels.remove(l); }
+            }
+        }
+
+        private void scaleLabel(org.bukkit.entity.Display d, float scale, int ticks) {
+            if (d instanceof org.bukkit.entity.BlockDisplay) return;       // outlines don't pop
+            d.setInterpolationDelay(0);
+            d.setInterpolationDuration(ticks);
+            d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(), new org.joml.AxisAngle4f(),
+                    new org.joml.Vector3f(scale, scale, scale), new org.joml.AxisAngle4f()));
+        }
+
+        private void removeLabels() {
+            for (Label l : labels) l.display.remove();
+            labels.clear();
         }
 
         void add(Player p) {
@@ -264,9 +490,21 @@ public final class PiCinematicService implements PiCinematic, Listener {
                 d.setViewRange(0.1f);
             });
             running = true;
+            if (shot.lens()) {
+                lens = new CinematicLens(PiCinematicService.this::hasLensPack, style().fadeIn() > 0);
+                for (Player p : viewers()) if (pushLensPack(p)) packWait.add(p.getUniqueId());
+            }
+            if (style().hud()) {
+                net.kyori.adventure.bossbar.BossBar.Color color;
+                try { color = net.kyori.adventure.bossbar.BossBar.Color.valueOf(style().hudColor().toUpperCase(java.util.Locale.ROOT)); }
+                catch (IllegalArgumentException ex) { color = net.kyori.adventure.bossbar.BossBar.Color.YELLOW; }
+                hud = net.kyori.adventure.bossbar.BossBar.bossBar(Component.empty(), 0f, color, net.kyori.adventure.bossbar.BossBar.Overlay.PROGRESS);
+                hud.name(hudTitle());
+            }
             for (Player p : viewers()) {
                 p.setGameMode(GameMode.SPECTATOR);
                 p.teleport(start);
+                applyStyle(p, false);
             }
             task = Bukkit.getScheduler().runTaskTimer(plugin, this::step, 1L, 1L);
         }
@@ -301,9 +539,26 @@ public final class PiCinematicService implements PiCinematic, Listener {
             if (!started) {
                 // hold the first pose until every viewer is really watching through the camera (3 s at most)
                 if (attached.size() < vs.size() && age < 60) return;
+                // ... and for the tour pack (its reload screen), up to 20 s; without it the film plays bare
+                packWait.removeIf(id -> {
+                    Player w = Bukkit.getPlayer(id);
+                    var packs = packs();
+                    return w == null || packs == null || packs.status(w, plugin, CinematicLens.PACK_ID).isFinal();
+                });
+                if (!packWait.isEmpty() && age < 400) return;
                 started = true;
+                onStarted(vs);
             }
             Location pose = shot.poseAt(tick);
+            if (style().sway() > 0) {
+                // handheld drift: slow layered sines, never a jitter
+                double s = style().sway(), t = tick;
+                pose.add(s * (Math.sin(t * 0.031) * 0.6 + Math.sin(t * 0.071 + 0.4) * 0.4),
+                        s * (Math.sin(t * 0.043 + 1.0) * 0.6 + Math.sin(t * 0.089) * 0.4),
+                        s * (Math.sin(t * 0.037 + 2.0) * 0.6 + Math.sin(t * 0.061 + 1.3) * 0.4));
+                pose.setYaw(pose.getYaw() + (float) (s * 14 * Math.sin(t * 0.027 + 0.7)));
+                pose.setPitch(pose.getPitch() + (float) (s * 10 * Math.sin(t * 0.033 + 1.9)));
+            }
             if (shakeLeft > 0) {
                 // smooth rumble: layered sines (no per-tick random jitter), fading out
                 double f = shakeLeft / (double) shakeTotal, s = shakeStrength * f * f, t = age;
@@ -316,6 +571,7 @@ public final class PiCinematicService implements PiCinematic, Listener {
             }
             camera.teleport(pose);
             if (!shot.actors().isEmpty()) actors(vs);
+            tickStyle(pose, vs);
             for (CinematicEffect fx : shot.effectsAt(tick)) {
                 try {
                     if (fx instanceof CinematicEffect.World) fx.play(vs.isEmpty() ? null : vs.get(0), this);   // once
@@ -355,6 +611,8 @@ public final class PiCinematicService implements PiCinematic, Listener {
                 if (p != null) restore(p);
                 else dropRecord(id);
             }
+            lens = null;
+            removeLabels();
             if (camera != null) camera.remove();
             removeActors();
             releaseTickets();
@@ -402,6 +660,9 @@ public final class PiCinematicService implements PiCinematic, Listener {
             p.setWorldBorder(null);
             p.lockFreezeTicks(false);
             p.setFreezeTicks(0);
+            if (lens != null) lens.clear(p);
+            packWait.remove(p.getUniqueId());
+            try { unapplyStyle(p); } catch (RuntimeException ex) { plugin.getLogger().warning("[PiCinematic] couldn't undo style for " + p.getName() + ": " + ex); }
             p.setGameMode(s.mode);
             p.teleport(s.at);
             p.setFallDistance(0);
@@ -535,6 +796,7 @@ public final class PiCinematicService implements PiCinematic, Listener {
             if (saved.containsKey(p.getUniqueId())) return;
             for (Mannequin m : actorEnts.values()) p.hideEntity(plugin, m);
             for (var t : bubbles.keySet()) p.hideEntity(plugin, t);
+            for (Label l : labels) p.hideEntity(plugin, l.display);
         }
 
         private void say(Mannequin m, CinematicActor.Line l, List<Player> viewers) {
@@ -579,6 +841,90 @@ public final class PiCinematicService implements PiCinematic, Listener {
             attachAt.put(p.getUniqueId(), age + 20);
             p.setGameMode(GameMode.SPECTATOR);
             p.teleport(camera.getLocation());
+            applyStyle(p, started);
+        }
+
+        /** The timeline's first tick: fade up, bars in, music on. */
+        private void onStarted(List<Player> vs) {
+            CinematicStyle s = style();
+            if (lens != null) {
+                if (s.fadeIn() > 0) lens.fade(0, 0x000000, s.fadeIn(), tick);
+                if (s.letterbox()) lens.letterbox(true, 28, tick);
+            }
+            if (s.hasMusic()) for (Player p : vs) p.playSound(p, s.music(), org.bukkit.SoundCategory.RECORDS, s.musicVolume(), s.musicPitch());
+        }
+
+        private void tickStyle(Location pose, List<Player> vs) {
+            CinematicStyle s = style();
+            if (lens != null && s.fadeOut() > 0 && tick == Math.max(0, shot.length() - s.fadeOut())) lens.fade(255, 0x000000, s.fadeOut(), tick);
+            if (lens != null) lens.tick(tick, vs);
+            if (s.changesSky()) {
+                long t = s.timeAt(tick / (double) Math.max(1, shot.length()));
+                for (Player p : vs) p.setPlayerTime(t, false);
+            }
+            tickHud();
+            tickAtmosphere(pose, vs);
+            if (!captions.isEmpty()) tickCaptions(vs);
+            if (!labels.isEmpty()) tickLabels();
+        }
+
+        @Override
+        public void fade(int alpha, int rgb, int ticks) { if (lens != null) lens.fade(alpha, rgb, ticks, tick); }
+
+        @Override
+        public void letterbox(boolean on, int ticks) { if (lens != null) lens.letterbox(on, ticks, tick); }
+
+        @Override
+        public void caption(Player viewer, String speaker, String text, int ticks, boolean typewriter) {
+            if (!saved.containsKey(viewer.getUniqueId())) return;
+            captions.put(viewer.getUniqueId(), new Caption(speaker, text == null ? "" : text, tick, tick + Math.max(10, ticks), typewriter));
+            captionShown.remove(viewer.getUniqueId());
+        }
+
+        @Override
+        public void callout(Location at, String title, String subtitle, int ticks) {
+            if (at.getWorld() == null || camera == null) return;
+            double dist = camera.getWorld().equals(at.getWorld()) ? camera.getLocation().distance(at) : 12;
+            float scale = (float) Math.max(1.0, Math.min(6.0, dist / 9.0));
+            String body = (title == null ? "" : title) + (subtitle == null || subtitle.isBlank() ? "" : "\n" + subtitle);
+            List<Player> vs = new ArrayList<>(viewers());
+            var td = at.getWorld().spawn(at, org.bukkit.entity.TextDisplay.class, d -> {
+                d.setPersistent(false);
+                d.text(CinematicEffect.personal(null, body));
+                d.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
+                d.setAlignment(org.bukkit.entity.TextDisplay.TextAlignment.CENTER);
+                d.setShadowed(true);
+                d.setDefaultBackground(false);
+                d.setBackgroundColor(org.bukkit.Color.fromARGB(0x9A0E0F16));
+                d.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
+                d.setLineWidth(240);
+                d.setViewRange(3f);
+                d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(), new org.joml.AxisAngle4f(),
+                        new org.joml.Vector3f(0.001f, 0.001f, 0.001f), new org.joml.AxisAngle4f()));
+            });
+            hideFromOthers(td, vs);
+            labels.add(new Label(td, tick, tick + Math.max(16, ticks), scale));
+            for (Player p : vs) p.playSound(at, Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.7f, 1.5f);
+            for (Player p : vs) p.spawnParticle(Particle.END_ROD, at, 14, 0.25, 0.25, 0.25, 0.03);
+        }
+
+        @Override
+        public void highlight(Location at, int ticks, org.bukkit.Color color) {
+            if (at.getWorld() == null) return;
+            org.bukkit.block.Block b = at.getBlock();
+            Location corner = b.getLocation();
+            List<Player> vs = new ArrayList<>(viewers());
+            var bd = at.getWorld().spawn(corner, org.bukkit.entity.BlockDisplay.class, d -> {
+                d.setPersistent(false);
+                d.setBlock(b.getType().isAir() ? org.bukkit.Material.GLASS.createBlockData() : b.getBlockData());
+                d.setGlowing(true);
+                d.setGlowColorOverride(color == null ? org.bukkit.Color.YELLOW : color);
+                d.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
+                d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(-0.01f, -0.01f, -0.01f), new org.joml.AxisAngle4f(),
+                        new org.joml.Vector3f(1.02f, 1.02f, 1.02f), new org.joml.AxisAngle4f()));
+            });
+            hideFromOthers(bd, vs);
+            labels.add(new Label(bd, tick, tick + Math.max(10, ticks), 1f));
         }
 
         @Override

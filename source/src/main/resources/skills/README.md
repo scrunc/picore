@@ -8,6 +8,8 @@ Full working examples: Morphic Games' `plugins/MorphicGames/skills/` (awakened_g
 umbral_blade). The complete guide (asset pipeline, wiring, gotchas) is `ai-directions/piskills.md` in the servereer repo.
 
 ## kit.yml
+
+`fx-palette: fire|frost|arcane|toxic|holy|shadow|storm|blood|earth|wind` sets the default palette for `fx` steps.
 ```yaml
 name: "&6&lMy Kit"
 models: {prefix: mypack, zip: models.zip}   # models are "mypack:<id>"; zip = compiled BbModel pack this kit loads itself (optional)
@@ -65,12 +67,15 @@ dash:
 | `target` | `nearest: range`, `from`, `optional: true`, `else: [...]` (then stop) |
 | `point` | `at: <location>`, `save: name` (read back as `saved.name`) |
 | `ray` | hitscan: `range`, `radius`, `yaw: [0, 20, -20]`, `start`, `line: [#from, #to]`, `on-hit`, `on-end` |
-| `projectile` | `from` (location), `yaw: [...]`, `speed`, `range`, `radius`, `model`, `state`, `start`, `scale`, `trail`, `on-hit`, `on-block`, `on-impact` |
-| `area` | `at`, `radius`, `limit`, `steps` (run per victim with `target` set) |
+| `projectile` | `from` (location), `yaw: [...]`, `speed`, `range`, `radius`, `model`, `state`, `start`, `scale`, `trail`, `on-hit`, `on-block`, `on-impact`, `fx: {type, radius, length, palette}` |
+| `area` | `at`, `radius`, `limit`, `steps` (run per victim with `target` set); `skip-target: true`, `push-from: centre` |
 | `damage` | `amount` (or `damage: 4`), `scaled: true`, `knockback`, `lift` |
 | `status` | `id`, `ticks`, `on: target/self` |
 | `particle` | `type`, `at`, `count`, `spread`, `speed` |
 | `line` | particle line `from` -> `to`, `colors: [#a, #b]` |
+| `fx` | shader spell effect (PiCore 1.10.0+, ADR 0132/0133): `type` (bolt burst beam arc nova pillar wall dome vortex sigil aura rift cone crescent meteor cloud), `at`, `to` (two-point types), `radius`, `height`, `ticks` (0 = until `fx-stop`), `palette` (default kit `fx-palette`), `follow: self\|target`, `face: look\|target` (wall/rift), `priority` 0-3, `name`. No provider/slot -> palette dust |
+| `fx-stop` | `fx-stop: <name>` removes a named effect |
+| `blocks` | temporary wall: `at`, `width` (<=9), `height` (<=6), `material`, `ticks`; fills air only, never inside an entity, always restored (expiry or session close) |
 
 ### Locations (`at`, `from`, `to`)
 `self`, `eye`, `target`, `target_eye`, `point` (last hit / area / point step), `aim` (block looked at, `range`),

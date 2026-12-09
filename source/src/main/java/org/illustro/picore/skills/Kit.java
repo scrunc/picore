@@ -63,6 +63,7 @@ public final class Kit {
     final int castVar;                  // built-in vars: "cast" (channel lock), "invuln" (no damage), "nofall"
     final int invulnVar, nofallVar;
     final double health;                // max health while using the kit; 0 = leave as is
+    final int fxPalette;                // default palette for fx steps (fx-palette: fire|frost|...)
     final Step[] onHit;                 // after every hit the caster lands (target = victim, "hit" = amount)
     final int[] passiveSkill, passiveEvery;
 
@@ -72,6 +73,7 @@ public final class Kit {
         this.display = c.display;
         this.modelPrefix = c.modelPrefix;
         this.soundNs = c.soundNs;
+        this.fxPalette = c.fxPalette;
         this.modelsZip = c.modelsZip;
         this.nearRange = c.nearRange;
         this.heldSlot = c.heldSlot;
@@ -150,6 +152,7 @@ public final class Kit {
         double scaleElse = 1;
         SkillHud hud;
         double health;
+        int fxPalette;
         Step[] onHit = Steps.NONE;
         int[] passiveSkill = new int[0], passiveEvery = new int[0];
         final List<String> warnings = new ArrayList<>();
@@ -177,6 +180,11 @@ public final class Kit {
             heldSlot = kit.getInt("held-slot", 0);
             lockHotbar = kit.getBoolean("lock-hotbar", true);
             idleFeed = kit.getString("idle-feed", "");
+            String fxp = kit.getString("fx-palette");
+            if (fxp != null) {
+                fxPalette = org.illustro.picore.fx.WorldFx.palette(fxp);
+                if (fxPalette < 0) { warn("unknown fx-palette '" + fxp + "'"); fxPalette = 0; }
+            }
 
             // vars: declared + built-in "cast" (channel lock until tick)
             List<Double> defs = new ArrayList<>();

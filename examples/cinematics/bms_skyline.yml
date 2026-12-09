@@ -1,0 +1,38 @@
+# BMS New - "Explore BMS": a sunset flight round the sky islands (PiCore 1.9 cinematic v3). No talking, just the view.
+name: BMS Skyline
+world: spawn
+skippable: true
+body-double: false
+letterbox: true
+fade-in: 36
+fade-out: 40
+time: {from: 12150, to: 12750}
+weather: clear
+music: {sound: minecraft:music_disc.creator_music_box, volume: 0.6, pitch: 1.0}
+atmosphere: {particle: CHERRY_LEAVES, count: 1, radius: 9}
+sway: 0.04
+
+shots:
+  # a long slow circle round the archipelago, sinking toward the islands
+  - type: orbit
+    center: [240, 84, 198]
+    radius: [132, 104]
+    height: [58, 30]
+    angle: [-150, 50]
+    look: [240, 88, 196]
+    ticks: 900
+    ease: in_out
+    title: {title: "&6&lBMS", subtitle: "&7the sky islands", at: 40, stay: 80, fade-out: 30}
+
+  # a low pass over the sea serpent, turning back toward the plaza
+  - type: flyover
+    points: [[118, 96, 262], [170, 92, 262], [222, 92, 264], [268, 96, 262], [312, 106, 250], [338, 118, 226]]
+    look-to: [242, 86, 194]
+    look-blend: 0.55
+    ahead: 14
+    tilt: 6
+    ticks: 420
+    ease: in_out
+    transition: fade
+    transition-ticks: 18
+    load-ticks: 16

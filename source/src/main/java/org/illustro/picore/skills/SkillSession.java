@@ -21,6 +21,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 import org.illustro.picore.PiCore;
+import org.illustro.picore.fx.WorldFx;
 import org.illustro.picore.model.MTransform;
 import org.illustro.picore.model.Model;
 import org.illustro.picore.model.ModelInstance;
@@ -86,6 +87,10 @@ public final class SkillSession {
         final ModelInstance mi;
         final Particle trail;
         final Step[] onHit, onBlock, onImpact;
+        WorldFx.Handle fx;          // shader effect riding the projectile (null = none / no slot)
+        int fxProg = -1;
+        double fxLength;
+        int fxPalette;
 
         Proj(Ctx ctx, Location start, Vector dir, double speed, double range, double radius, ModelInstance mi, Particle trail,
              Step[] onHit, Step[] onBlock, Step[] onImpact) {
@@ -177,6 +182,7 @@ public final class SkillSession {
             if (s.source == c || s.victim == entity) { destroy(s.vfx); return true; }
             return false;
         });
+        fxDrop(c);
         releaseKit(c.kit);
     }
 
@@ -270,8 +276,13 @@ public final class SkillSession {
         for (Caster c : new ArrayList<>(casters.values())) remove(c.entity);
         for (Timed t : timed) destroy(t.mi);
         timed.clear();
-        for (Proj pr : projectiles) destroy(pr.mi);
+        for (Proj pr : projectiles) {
+            destroy(pr.mi);
+            if (pr.fx != null) pr.fx.remove();
+        }
         projectiles.clear();
+        fxDrop(null);
+        tickBlocks(true);
         for (StatusInst s : statuses) destroy(s.vfx);
         statuses.clear();
         pending.clear();
@@ -377,6 +388,8 @@ public final class SkillSession {
             resume(p.ctx, p.frame);
         }
         tickProjectiles();
+        if (!fxLive.isEmpty() && tick % 20 == 0) fxLive.removeIf(r -> !r.handle.alive());
+        tickBlocks(false);
         tickTimed();
         tickStatuses();
         for (Caster c : new ArrayList<>(casters.values())) {
@@ -397,6 +410,7 @@ public final class SkillSession {
             Caster c = pr.ctx.caster;
             if (!c.entity.isValid() || pr.pos.distanceSquared(pr.origin) > pr.maxSq) {
                 destroy(pr.mi);
+                if (pr.fx != null) pr.fx.remove();
                 it.remove();
                 continue;
             }
@@ -409,6 +423,7 @@ public final class SkillSession {
                 f.point = r.getHitPosition().toLocation(pr.pos.getWorld());
                 f.target = r.getHitEntity() instanceof LivingEntity le ? le : null;
                 destroy(pr.mi);
+                if (pr.fx != null) pr.fx.remove();
                 it.remove();
                 if (later == null) later = new ArrayList<>();
                 later.add(() -> {
@@ -419,6 +434,12 @@ public final class SkillSession {
                 continue;
             }
             pr.pos.add(pr.step);
+            if (pr.fx != null && pr.fx.alive()) {
+                if (twoPoint(pr.fxProg)) pr.fx.span(pr.pos.clone().subtract(pr.step.clone().normalize().multiply(pr.fxLength)), pr.pos);
+                else pr.fx.move(pr.pos);
+            } else if (pr.fxProg >= 0) {
+                FxFallback.trail(pr.pos, pr.fxPalette);
+            }
             if (pr.mi != null && !pr.mi.isDestroyed()) pr.mi.moveTo(pr.pos);
             else if (pr.trail != null) pr.pos.getWorld().spawnParticle(pr.trail, pr.pos, 1, 0, 0, 0, 0);
         }
@@ -660,7 +681,8 @@ public final class SkillSession {
     }
 
     void projectile(Ctx c, Location eye, Vector dir, double speed, double range, double radius, String model, String state,
-                    double start, float scale, String trail, Step[] onHit, Step[] onBlock, Step[] onImpact) {
+                    double start, float scale, String trail, Step[] onHit, Step[] onBlock, Step[] onImpact,
+                    int fxProg, int fxPal, double fxRadius, double fxLength) {
         ModelInstance mi = model == null ? null
                 : spawn(c.caster, model, state, eye.clone().add(dir.clone().multiply(start)), dir, true, scale);
         Particle tp = null;
@@ -668,7 +690,106 @@ public final class SkillSession {
             try { tp = Particle.valueOf(trail.toUpperCase(Locale.ROOT)); } catch (IllegalArgumentException ignored) { }
             if (tp != null && tp.getDataType() != Void.class) tp = null;
         }
-        projectiles.add(new Proj(c.fork(), eye, dir, speed, range, radius, mi, tp, onHit, onBlock, onImpact));
+        Proj pr = new Proj(c.fork(), eye, dir, speed, range, radius, mi, tp, onHit, onBlock, onImpact);
+        if (fxProg >= 0) {
+            pr.fxProg = fxProg;
+            pr.fxLength = fxLength;
+            pr.fxPalette = fxPal;
+            WorldFx svc = WorldFx.get();
+            Location at = eye.clone().add(dir.clone().multiply(start));
+            WorldFx.Spec spec = WorldFx.Spec.of(fxProg, fxPal, twoPoint(fxProg) ? at.clone().subtract(dir.clone().normalize().multiply(fxLength)) : at,
+                    fxRadius, 0).priority(2);
+            if (twoPoint(fxProg)) spec = spec.to(at);
+            try {
+                pr.fx = svc == null ? null : svc.spawn(spec);
+            } catch (RuntimeException e) {
+                pr.fx = null;
+            }
+        }
+        projectiles.add(pr);
+    }
+
+    private static boolean twoPoint(int prog) {
+        return prog == WorldFx.BEAM || prog == WorldFx.ARC || prog == WorldFx.CONE || prog == WorldFx.METEOR;
+    }
+
+    // ------------------------------------------------------------------ temporary blocks (walls)
+
+    private record TempBlock(org.bukkit.block.Block block, org.bukkit.Material mat, long until) { }
+
+    private final List<TempBlock> tempBlocks = new ArrayList<>();
+
+    /** A {@code width} x {@code height} wall along {@code side}, bottom centre at {@code at}; only fills air. */
+    void blocks(Location at, Vector side, int width, int height, org.bukkit.Material mat, int ticks) {
+        width = Math.max(1, Math.min(9, width));
+        height = Math.max(1, Math.min(6, height));
+        long until = tick + Math.max(10, Math.min(400, ticks));
+        Location base = at.clone();
+        base.setY(Math.floor(base.getY()));
+        for (int i = 0; i < width; i++) {
+            double off = i - (width - 1) / 2.0;
+            Location col = base.clone().add(side.clone().multiply(off));
+            for (int y = 0; y < height; y++) {
+                org.bukkit.block.Block b = col.clone().add(0, y, 0).getBlock();
+                if (!b.getType().isAir()) continue;
+                boolean occupied = false;
+                for (Entity e : b.getWorld().getNearbyEntities(b.getBoundingBox().expand(0.05))) {
+                    if (e instanceof LivingEntity) { occupied = true; break; }
+                }
+                if (occupied) continue;
+                b.setType(mat, false);
+                tempBlocks.add(new TempBlock(b, mat, until));
+            }
+        }
+    }
+
+    private void tickBlocks(boolean all) {
+        if (tempBlocks.isEmpty()) return;
+        tempBlocks.removeIf(t -> {
+            if (!all && tick < t.until) return false;
+            if (t.block.getType() == t.mat) t.block.setType(org.bukkit.Material.AIR, false);
+            return true;
+        });
+    }
+
+    // ------------------------------------------------------------------ shader effects (ADR 0132)
+
+    private record FxRec(Caster owner, String name, WorldFx.Handle handle) { }
+
+    private final List<FxRec> fxLive = new ArrayList<>();
+
+    /** Draws a shader effect (or palette particles when no WorldFx provider / slot). {@code name} = stoppable later. */
+    void fx(Caster c, WorldFx.Spec spec, String name) {
+        if (name != null) fxStop(c, name);
+        WorldFx svc = WorldFx.get();
+        WorldFx.Handle h = null;
+        if (svc != null) {
+            try {
+                h = svc.spawn(spec);
+            } catch (RuntimeException e) {
+                h = null;
+            }
+        }
+        if (h == null) {
+            FxFallback.draw(spec);
+            return;
+        }
+        if (name != null || spec.ticks() <= 0) fxLive.add(new FxRec(c, name, h));
+    }
+
+    void fxStop(Caster c, String name) {
+        if (name == null) return;
+        fxLive.removeIf(r -> {
+            if (r.owner == c && name.equals(r.name)) { r.handle.remove(); return true; }
+            return false;
+        });
+    }
+
+    private void fxDrop(Caster c) {
+        fxLive.removeIf(r -> {
+            if (c == null || r.owner == c) { r.handle.remove(); return true; }
+            return false;
+        });
     }
 
     private static void destroy(ModelInstance mi) {

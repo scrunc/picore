@@ -33,23 +33,45 @@ import java.util.function.Supplier;
  */
 public final class Cinematic {
 
-    /** How a keyframe segment accelerates. */
+    /** How a keyframe segment accelerates. SINE / IN_OUT / QUINT are the gentle "film" curves. */
     public enum Ease {
-        LINEAR, SMOOTH, IN, OUT;
+        LINEAR, SMOOTH, IN, OUT, SINE, IN_OUT, QUINT, EXPO, IN_SINE, OUT_SINE, OUT_BACK;
 
-        double apply(double t) {
+        public double apply(double t) {
+            t = Math.max(0, Math.min(1, t));
             return switch (this) {
                 case LINEAR -> t;
                 case SMOOTH -> t * t * (3 - 2 * t);
                 case IN -> t * t * t;
                 case OUT -> 1 - Math.pow(1 - t, 3);
+                case SINE -> -(Math.cos(Math.PI * t) - 1) / 2;
+                case IN_OUT -> t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+                case QUINT -> t < 0.5 ? 16 * Math.pow(t, 5) : 1 - Math.pow(-2 * t + 2, 5) / 2;
+                case EXPO -> t == 0 ? 0 : t == 1 ? 1 : t < 0.5 ? Math.pow(2, 20 * t - 10) / 2 : (2 - Math.pow(2, -20 * t + 10)) / 2;
+                case IN_SINE -> 1 - Math.cos(t * Math.PI / 2);
+                case OUT_SINE -> Math.sin(t * Math.PI / 2);
+                case OUT_BACK -> { double c1 = 1.70158, c3 = c1 + 1; yield 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
             };
+        }
+
+        /** Lenient name lookup ("sine", "in-out", "ease_out" ...); SMOOTH when unknown. */
+        public static Ease of(String name) {
+            if (name == null) return SMOOTH;
+            String n = name.trim().toUpperCase(java.util.Locale.ROOT).replace('-', '_').replace("EASE_", "");
+            try { return valueOf(n); } catch (IllegalArgumentException e) { return SMOOTH; }
         }
     }
 
-    /** A segment: glide to {@code pose} (or follow {@code follow} + {@code offset}) over {@code ticks}. */
-    private record Key(Location pose, int ticks, Ease ease, Entity follow, Vector offset) {
+    /** A named part of the film (drives the chapter HUD). */
+    public record Chapter(int tick, String name) { }
+
+    /**
+     * A segment: glide to {@code pose} (or follow {@code follow} + {@code offset}, or run {@code curve}) over
+     * {@code ticks}. For a curve, {@code pose} is where it ends.
+     */
+    private record Key(Location pose, int ticks, Ease ease, Entity follow, Vector offset, java.util.function.DoubleFunction<Location> curve) {
         boolean dynamic() { return follow != null; }
+        boolean procedural() { return curve != null; }
     }
 
     private final String name;
@@ -61,8 +83,14 @@ public final class Cinematic {
     private final int length;
     private final boolean bodyDouble, smooth, skippable;
     private final List<CinematicActor> actors;
+    private final CinematicStyle style;
+    private final List<Chapter> chapters;
+    private final boolean lens;
 
     private Cinematic(Builder b) {
+        this.style = b.style;
+        this.chapters = List.copyOf(b.chapters);
+        this.lens = b.lens || b.style.letterbox() || b.style.fadeIn() > 0 || b.style.fadeOut() > 0;
         this.name = b.name;
         this.start = b.start.clone();
         this.keys = List.copyOf(b.keys);
@@ -114,13 +142,34 @@ public final class Cinematic {
     /** Fake players acting in the shot (only its viewers see them). */
     public List<CinematicActor> actors() { return actors; }
 
+    /** Film-wide look and feel: letterbox, fades, sky time, music, atmosphere, sway, chapter HUD. */
+    public CinematicStyle style() { return style; }
+
+    /** Named chapters in timeline order (may be empty). */
+    public List<Chapter> chapters() { return chapters; }
+
+    /** Whether playback mounts the lens (letterbox bars + fade plate) on the camera. */
+    public boolean lens() { return lens; }
+
+    /** The chapter playing at {@code tick}, or null before the first. */
+    public Chapter chapterAt(int tick) {
+        Chapter at = null;
+        for (Chapter c : chapters) if (c.tick() <= tick) at = c;
+        return at;
+    }
+
     List<CinematicEffect> effectsAt(int tick) { return effects.getOrDefault(tick, List.of()); }
 
-    /** Every static camera position (start + keys) - for preloading the chunks along the path. */
+    /** Camera positions along the whole path (curves sampled) - for preloading the chunks it flies over. */
     List<Location> staticPoses() {
         List<Location> out = new ArrayList<>();
         out.add(start.clone());
-        for (Key k : keys) if (k.pose != null) out.add(k.pose.clone());
+        for (Key k : keys) {
+            if (k.procedural()) {
+                int n = Math.max(2, k.ticks / 10);
+                for (int i = 1; i <= n; i++) out.add(k.curve.apply(i / (double) n).clone());
+            } else if (k.pose != null) out.add(k.pose.clone());
+        }
         return out;
     }
 
@@ -167,6 +216,7 @@ public final class Cinematic {
 
     private Location segment(int i, double f) {
         Key k = keys.get(i);
+        if (k.procedural()) return k.curve.apply(f).clone();      // exact procedural move (orbit, spline, dolly ...)
         Location a = from(i);
         if (k.dynamic()) {                                         // follow: glide in from the last pose, then stick
             Location b = followPose(k);
@@ -190,7 +240,8 @@ public final class Cinematic {
     private boolean usable(int j) {
         if (j < 0 || j >= keys.size()) return false;
         Key k = keys.get(j);
-        if (k.dynamic() || k.ticks <= 0) return false;
+        if (k.dynamic() || k.procedural() || k.ticks <= 0) return false;
+        if (j > 0 && keys.get(j - 1).procedural()) return false;
         Location a = j == 0 ? start : keys.get(j - 1).pose;
         return a != null && !same(a, k.pose);
     }
@@ -224,18 +275,42 @@ public final class Cinematic {
         private final Map<Integer, List<CinematicEffect>> effects = new TreeMap<>();
         private final TreeMap<Integer, Supplier<Location>> aims = new TreeMap<>();
         private final List<CinematicActor> actors = new ArrayList<>();
+        private final List<Chapter> chapters = new ArrayList<>();
+        private CinematicStyle style = CinematicStyle.NONE;
         private int cursor;
-        private boolean bodyDouble = true, smooth = true, skippable;
+        private boolean bodyDouble = true, smooth = true, skippable, lens;
         private String name;
 
         private Builder(Location start) { this.start = start.clone(); }
 
         /** Glide to {@code pose} over {@code ticks}, eased. */
         public Builder to(Location pose, int ticks, Ease ease) {
-            keys.add(new Key(pose.clone(), Math.max(0, ticks), ease, null, null));
+            keys.add(new Key(pose.clone(), Math.max(0, ticks), ease, null, null, null));
             cursor += Math.max(0, ticks);
             return this;
         }
+
+        /**
+         * Run a procedural move for {@code ticks}: {@code curve} maps progress 0..1 (after {@code ease}) to the camera
+         * pose. See {@link CinematicPath} for orbits, constant-speed flyovers, dollies and pans.
+         */
+        public Builder curve(java.util.function.DoubleFunction<Location> curve, int ticks, Ease ease) {
+            keys.add(new Key(curve.apply(1.0).clone(), Math.max(0, ticks), ease == null ? Ease.SINE : ease, null, null, curve));
+            cursor += Math.max(0, ticks);
+            return this;
+        }
+
+        /** Mark a named chapter starting at the current end of the path (shown on the chapter HUD). */
+        public Builder chapter(String name) {
+            chapters.add(new Chapter(cursor, name == null ? "" : name));
+            return this;
+        }
+
+        /** Film-wide style: letterbox, fades, sky time, music, atmosphere, sway, chapter HUD. */
+        public Builder style(CinematicStyle s) { this.style = s == null ? CinematicStyle.NONE : s; return this; }
+
+        /** Mount the lens (letterbox bars + fade plate) even without a style that needs it. */
+        public Builder lens(boolean on) { this.lens = on; return this; }
 
         public Builder to(Location pose, int ticks) { return to(pose, ticks, Ease.SMOOTH); }
 
@@ -251,7 +326,7 @@ public final class Cinematic {
 
         /** Follow {@code entity} for {@code ticks}: camera at its feet + {@code offset}, looking at its eyes (live). */
         public Builder track(Entity entity, Vector offset, int ticks) {
-            keys.add(new Key(null, Math.max(0, ticks), Ease.LINEAR, entity, offset.clone()));
+            keys.add(new Key(null, Math.max(0, ticks), Ease.LINEAR, entity, offset.clone(), null));
             cursor += Math.max(0, ticks);
             return this;
         }

@@ -123,6 +123,7 @@ final class PiDialogScaler {
     }
 
     void unloadPlayer(UUID id) {
+        probedThisSession.remove(id);
         activeCollectors.remove(id);
         probing.remove(id);
         detectedNarrow.remove(id);
@@ -160,10 +161,16 @@ final class PiDialogScaler {
      * Runs a lightweight asynchronous A/B shader timing probe to detect if the client's scaled GUI width
      * is narrower than {@code thresholdPx}. Never interrupts gameplay; fires {@code onChange} only on change.
      */
+    /** Players probed since they joined (one probe per session at most, even when it couldn't decide). */
+    private final java.util.Set<UUID> probedThisSession = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     void probe(Player player, String namespace, int thresholdPx, Consumer<Player> onChange) {
         if (pongListener == null || !player.isOnline()) return;
         UUID id = player.getUniqueId();
         if (manualOverride.containsKey(id)) return;
+        // The probe stalls the client GPU on purpose (~1 s of frame-time A/B blocks): run it only when we don't know
+        // the answer yet - never again once it's stored on the player (the dialog's Shape button switches by hand)
+        if (detectedNarrow.containsKey(id) || !probedThisSession.add(id)) return;
         if (!probing.add(id)) return;
 
         worker.execute(() -> {
@@ -323,6 +330,7 @@ final class PiDialogScaler {
 
             #moj_import <minecraft:fog.glsl>
             #moj_import <minecraft:dynamictransforms.glsl>
+            #moj_import <minecraft:globals.glsl>
             #moj_import <minecraft:projection.glsl>
 
             in vec3 Position;
@@ -353,6 +361,17 @@ final class PiDialogScaler {
                 return pos;
             }
 
+            // --- PiCore animated glyphs: colour #F4 ii nn = frame ii of nn at 10 fps; the other frames collapse (no fsh change)
+            bool pi_anim_hidden(vec4 color, float gameTime) {
+                ivec3 c = ivec3(round(color.rgb * 255.0));
+                if (c.r != 244 || c.b < 2 || c.g >= c.b) return false;
+                return int(mod(floor(gameTime * 12000.0), float(c.b))) != c.g;
+            }
+            bool pi_anim_tag(vec4 color) {
+                ivec3 c = ivec3(round(color.rgb * 255.0));
+                return c.r == 244 && c.b >= 2 && c.g < c.b;
+            }
+
             void main() {
                 gl_Position = ProjMat * ModelViewMat * vec4(mg_anchor(Position, Color), 1.0);
 
@@ -360,6 +379,10 @@ final class PiDialogScaler {
                 cylindricalVertexDistance = fog_cylindrical_distance(Position);
                 vertexColor = Color * texelFetch(Sampler2, UV2 / 16, 0);
                 texCoord0 = UV0;
+                if (pi_anim_tag(Color)) {
+                    vertexColor = vec4(vertexColor.rgb / max(Color.rgb, vec3(1.0 / 255.0)), vertexColor.a);
+                    if (pi_anim_hidden(Color, GameTime)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+                }
                 probeWork = -1;
 
                 ivec3 probeRgb = ivec3(round(Color.rgb * 255.0));
@@ -372,7 +395,7 @@ final class PiDialogScaler {
                     gl_Position = vec4(-1.0 + 0.03 * probeCorner.x, 1.0 - 0.03 * probeCorner.y, 0.0, 1.0);
                 }
             }
-            """;
+""";
 
     private static final String SHADER_FSH_75 = """
             #version 330
@@ -421,6 +444,7 @@ final class PiDialogScaler {
             #endif
 
             #moj_import <minecraft:dynamictransforms.glsl>
+            #moj_import <minecraft:globals.glsl>
             #moj_import <minecraft:projection.glsl>
 
             in vec3 Position;
@@ -455,6 +479,17 @@ final class PiDialogScaler {
                 return pos;
             }
 
+            // --- PiCore animated glyphs: colour #F4 ii nn = frame ii of nn at 10 fps; the other frames collapse (no fsh change)
+            bool pi_anim_hidden(vec4 color, float gameTime) {
+                ivec3 c = ivec3(round(color.rgb * 255.0));
+                if (c.r != 244 || c.b < 2 || c.g >= c.b) return false;
+                return int(mod(floor(gameTime * 12000.0), float(c.b))) != c.g;
+            }
+            bool pi_anim_tag(vec4 color) {
+                ivec3 c = ivec3(round(color.rgb * 255.0));
+                return c.r == 244 && c.b >= 2 && c.g < c.b;
+            }
+
             void main() {
                 gl_Position = ProjMat * ModelViewMat * vec4(mg_anchor(Position, Color), 1.0);
 
@@ -466,6 +501,10 @@ final class PiDialogScaler {
                 vertexColor = Color;
             #endif
                 texCoord0 = UV0;
+                if (pi_anim_tag(Color)) {
+                    vertexColor = vec4(vertexColor.rgb / max(Color.rgb, vec3(1.0 / 255.0)), vertexColor.a);
+                    if (pi_anim_hidden(Color, GameTime)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+                }
                 probeWork = -1;
             #ifdef IS_GUI
                 ivec3 probeRgb = ivec3(round(Color.rgb * 255.0));
@@ -479,7 +518,7 @@ final class PiDialogScaler {
                 }
             #endif
             }
-            """;
+""";
 
     private static final String SHADER_FSH_88 = """
             #version 330

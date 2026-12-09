@@ -52,6 +52,12 @@ PiCore provides the unified architecture for all custom plugins across the serve
    - `PiDialogScaler` detects client GUI width via a core text shader probe (`2.0 / ProjMat[0][0]`) + ping/pong frame-time A/B sampling so dialogs automatically adapt shape between **Wide** and **Compact** layouts.
    - See [DIALOGS.md](DIALOGS.md) for the full API reference and pack integration guide.
 
+8. **PiCinematic v3 — Films** (`org.illustro.picore.cinematic`, toggle `modules.cinematic`) — PiCore 1.9.0
+   - Films of shots in `plugins/PiCore/cinematics/<id>.yml`: orbit, constant-speed flyover, dolly/crane, pan, still; cut/fade/flash transitions with a black hold while chunks stream.
+   - Vanilla lens: letterbox bars and smooth fades drawn by text displays riding the camera (no resource pack).
+   - Per viewer, always undone: sunset sky time, weather, music, drifting particles, handheld sway, a chapter boss bar, typewriter subtitles (`{player}`, PlaceholderAPI), pop-in world labels and glowing outlines.
+   - `/picore cinema list | play | info | stop | firstjoin`. Format reference: `docs/picore-cinematics-handbook.md` (ADR 0131). v2 files and the `Cinematic.builder` API are unchanged.
+
 ---
 
 ### Commands & Permissions

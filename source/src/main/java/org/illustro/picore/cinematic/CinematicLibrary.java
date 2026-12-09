@@ -130,18 +130,26 @@ public final class CinematicLibrary implements Listener, PluginMessageListener {
     public static Cinematic parse(String id, ConfigurationSection y) {
         World w = Bukkit.getWorld(y.getString("world", "world"));
         if (w == null) throw new IllegalArgumentException("world '" + y.getString("world") + "' isn't loaded");
-        Location start = pose(w, y.getList("start"));
-        if (start == null) throw new IllegalArgumentException("no start: [x, y, z, yaw, pitch]");
+        boolean script = CinematicScript.isScript(y);
+        List<Map<?, ?>> shots = script ? y.getMapList("shots") : List.of();
+        Location start;
+        if (script) {
+            if (shots.isEmpty()) throw new IllegalArgumentException("shots: is empty");
+            try { start = CinematicScript.move(w, shots.get(0)).apply(0); }
+            catch (RuntimeException ex) { throw new IllegalArgumentException("shot 1: " + ex.getMessage()); }
+        } else start = pose(w, y.getList("start"));
+        if (start == null) throw new IllegalArgumentException("no start: [x, y, z, yaw, pitch] (or shots:)");
         Cinematic.Builder b = Cinematic.builder(start).name(id)
                 .skippable(y.getBoolean("skippable", true))
                 .bodyDouble(y.getBoolean("body-double", false))
-                .smooth(y.getBoolean("smooth", true));
-        for (Object o : y.getList("keys", List.of())) {
+                .smooth(y.getBoolean("smooth", true))
+                .style(CinematicScript.style(y));
+        if (script) CinematicScript.shots(b, w, shots);
+        for (Object o : script ? List.of() : y.getList("keys", List.of())) {
             if (!(o instanceof List<?> l) || l.size() < 6) continue;
             Location p = pose(w, l);
             int ticks = l.get(5) instanceof Number n ? n.intValue() : 40;
-            Cinematic.Ease ease = Cinematic.Ease.SMOOTH;
-            if (l.size() > 6) try { ease = Cinematic.Ease.valueOf(String.valueOf(l.get(6)).toUpperCase(Locale.ROOT)); } catch (IllegalArgumentException ignored) { }
+            Cinematic.Ease ease = l.size() > 6 ? Cinematic.Ease.of(String.valueOf(l.get(6))) : Cinematic.Ease.SMOOTH;
             b.to(p, ticks, ease);
         }
         // actors: fake players only the viewers see
@@ -194,16 +202,27 @@ public final class CinematicLibrary implements Listener, PluginMessageListener {
         return org.bukkit.Material.matchMaterial(String.valueOf(o));
     }
 
-    private static CinematicEffect effect(World w, Map<?, ?> m) {
+    static CinematicEffect effect(World w, Map<?, ?> m) {
         String type = str(m, "type", "").toLowerCase(Locale.ROOT);
         Location pos = m.get("pos") instanceof List<?> l ? pose(w, l) : null;
         return switch (type) {
             case "title" -> CinematicEffect.title(str(m, "title", ""), str(m, "subtitle", ""), num(m, "fade-in", 10), num(m, "stay", 60), num(m, "fade-out", 10));
             case "actionbar" -> CinematicEffect.actionBar(str(m, "text", ""));
             case "sound" -> {
-                Sound s = Registry.SOUNDS.get(NamespacedKey.minecraft(str(m, "sound", "ui.button.click").toLowerCase(Locale.ROOT)));
-                yield s == null ? null : CinematicEffect.sound(s, (float) dbl(m, "volume", 1), (float) dbl(m, "pitch", 1));
+                String key = str(m, "sound", "ui.button.click").toLowerCase(Locale.ROOT);
+                if (pos != null || key.contains(":")) yield CinematicEffect.sound(key, pos, (float) dbl(m, "volume", 1), (float) dbl(m, "pitch", 1));
+                Sound s = Registry.SOUNDS.get(NamespacedKey.minecraft(key));
+                yield s == null ? CinematicEffect.sound(key, null, (float) dbl(m, "volume", 1), (float) dbl(m, "pitch", 1))
+                        : CinematicEffect.sound(s, (float) dbl(m, "volume", 1), (float) dbl(m, "pitch", 1));
             }
+            case "fade" -> CinematicEffect.fade(Math.max(0, Math.min(255, num(m, "alpha", 255))),
+                    CinematicScript.color(str(m, "color", "#000000")).asRGB(), num(m, "ticks", 20));
+            case "flash" -> CinematicEffect.all(CinematicEffect.fade(255, CinematicScript.color(str(m, "color", "#FFFFFF")).asRGB(), 2));
+            case "letterbox" -> CinematicEffect.letterbox(!"false".equalsIgnoreCase(str(m, "on", "true")), num(m, "ticks", 24));
+            case "caption" -> CinematicEffect.caption(str(m, "speaker", ""), str(m, "text", ""), num(m, "ticks", 80),
+                    !"false".equalsIgnoreCase(str(m, "typewriter", "true")));
+            case "callout" -> pos == null ? null : CinematicEffect.callout(pos, str(m, "text", ""), str(m, "sub", ""), num(m, "ticks", 80));
+            case "highlight" -> pos == null ? null : CinematicEffect.highlight(pos, num(m, "ticks", 60), CinematicScript.color(str(m, "color", "#FFD54A")));
             case "shake" -> CinematicEffect.shake(num(m, "ticks", 10), dbl(m, "strength", 0.15));
             case "vignette" -> CinematicEffect.vignette(num(m, "ticks", 40));
             case "frost" -> CinematicEffect.frost(num(m, "ticks", 40));
@@ -293,6 +312,17 @@ public final class CinematicLibrary implements Listener, PluginMessageListener {
                 String err = play(a[2], to);
                 s.sendMessage(err == null ? "§aPlaying §f" + a[2] + "§a for " + to.size() + " player(s)." : "§c" + err);
             }
+            case "info" -> {
+                if (a.length < 3) { s.sendMessage("§c/picore cinema info <id>"); return true; }
+                Cinematic c = load(a[2]);
+                if (c == null) { s.sendMessage("§cNo cinematic '" + a[2] + "' (or it doesn't parse - see console)."); return true; }
+                CinematicStyle st = c.style();
+                s.sendMessage("§b" + a[2] + "§7: " + String.format(Locale.ROOT, "%.1f", c.length() / 20.0) + " s, " + c.chapters().size() + " chapter(s)"
+                        + (st.letterbox() ? ", letterbox" : "") + (st.changesSky() ? ", sky " + st.timeFrom() + (st.timeTo() >= 0 ? "->" + st.timeTo() : "") : "")
+                        + (st.hasMusic() ? ", music " + st.music() : "") + (c.skippable() ? ", skippable" : ""));
+                for (Cinematic.Chapter ch : c.chapters())
+                    s.sendMessage("§8  " + String.format(Locale.ROOT, "%5.1f s", ch.tick() / 20.0) + " §f" + ch.name());
+            }
             case "stop" -> {
                 Player t = a.length > 2 ? Bukkit.getPlayerExact(a[2]) : s instanceof Player p ? p : null;
                 if (t == null) { s.sendMessage("§c/picore cinema stop [player]"); return true; }
@@ -306,14 +336,14 @@ public final class CinematicLibrary implements Listener, PluginMessageListener {
                 try { setFirstJoin(id); s.sendMessage(id == null ? "§7First-join tour off." : "§aNew players now watch §f" + id + "§a when they first join."); }
                 catch (IOException e) { s.sendMessage("§cCouldn't save: " + e.getMessage()); }
             }
-            default -> s.sendMessage("§c/picore cinema list | play <id> [player|all] | stop [player] | firstjoin <id|off>");
+            default -> s.sendMessage("§c/picore cinema list | play <id> [player|all] | info <id> | stop [player] | firstjoin <id|off>");
         }
         return true;
     }
 
     public List<String> complete(String[] a) {
-        if (a.length == 2) return List.of("list", "play", "stop", "firstjoin");
-        if (a.length == 3 && (a[1].equalsIgnoreCase("play") || a[1].equalsIgnoreCase("firstjoin"))) {
+        if (a.length == 2) return List.of("list", "play", "info", "stop", "firstjoin");
+        if (a.length == 3 && (a[1].equalsIgnoreCase("play") || a[1].equalsIgnoreCase("info") || a[1].equalsIgnoreCase("firstjoin"))) {
             List<String> out = new ArrayList<>(ids());
             if (a[1].equalsIgnoreCase("firstjoin")) out.add("off");
             return out;

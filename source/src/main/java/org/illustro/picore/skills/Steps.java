@@ -11,6 +11,7 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
+import org.illustro.picore.fx.WorldFx;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -366,6 +367,13 @@ final class Steps {
                         onImpact = compile(list(m, "on-impact"), kc);
                 double[] yaws = doubles(m.get("yaw"));
                 Loc from = Loc.of(m.get("from"), "eye", kc);
+                // fx: {type: bolt|meteor|crescent|..., radius, length, palette}: a shader effect rides the projectile
+                Map<String, Object> fxm = map(m.get("fx"));
+                int fxProg = fxm.isEmpty() ? -1 : WorldFx.program(str(fxm, "type", "bolt"));
+                if (!fxm.isEmpty() && fxProg < 0) kc.warn("projectile fx: unknown type '" + fxm.get("type") + "'");
+                String fxPalName = str(fxm, "palette", null);
+                int fxPal = fxPalName == null ? -1 : WorldFx.palette(fxPalName);
+                Expr fxRadius = ex(fxm, "radius", kc, 0.8), fxLength = ex(fxm, "length", kc, 3);
                 return (c, s) -> {
                     Location eye = from.resolve(c, s);
                     if (eye == null) return Step.NEXT;
@@ -373,7 +381,8 @@ final class Steps {
                     for (double deg : yaws.length == 0 ? new double[]{0} : yaws) {
                         Vector dir = rotateY(look, Math.toRadians(deg));
                         s.projectile(c, eye, dir, speed.eval(c), range.eval(c), radius.eval(c), model, state, start.eval(c),
-                                (float) scale.eval(c), trail, onHit, onBlock, onImpact);
+                                (float) scale.eval(c), trail, onHit, onBlock, onImpact,
+                                fxProg, fxPal >= 0 ? fxPal : c.caster.kit.fxPalette, fxRadius.eval(c), fxLength.eval(c));
                     }
                     return Step.NEXT;
                 };
@@ -382,13 +391,19 @@ final class Steps {
                 Loc at = Loc.of(m.get("at"), "point", kc);
                 Expr radius = ex(m, "radius", kc, 3), limit = ex(m, "limit", kc, 8);
                 Step[] body = compile(list(m, "steps"), kc);
+                boolean skipTarget = Boolean.TRUE.equals(m.get("skip-target"));   // chains: don't re-hit the current target
+                boolean fromCentre = "centre".equalsIgnoreCase(str(m, "push-from", "caster"))
+                        || "center".equalsIgnoreCase(str(m, "push-from", "caster"));   // knockback relative to the area
                 return (c, s) -> {
                     Location l = at.resolve(c, s);
                     if (l == null) return Step.NEXT;
-                    for (LivingEntity t : s.nearby(c.caster, l, radius.eval(c), (int) limit.eval(c))) {
+                    LivingEntity skip = skipTarget ? c.target : null;
+                    for (LivingEntity t : s.nearby(c.caster, l, radius.eval(c), (int) limit.eval(c) + (skip != null ? 1 : 0))) {
+                        if (t == skip) continue;
                         Ctx f = c.fork();
                         f.target = t;
                         f.point = l.clone();
+                        if (fromCentre) f.origin = l.clone();
                         s.exec(f, body, 0);
                     }
                     return Step.NEXT;
@@ -450,6 +465,65 @@ final class Steps {
                 return (c, s) -> {
                     Location a = from.resolve(c, s), b = to.resolve(c, s);
                     if (a != null && b != null) s.line(a, b, c1, c2);
+                    return Step.NEXT;
+                };
+            }
+            case "fx": {
+                // shader spell effect (ADR 0132): - fx: {type: burst, at: point, radius: 3, ticks: 28, palette: fire}
+                int prog = WorldFx.program(str(m, "type", null));
+                if (prog < 0) throw new IllegalArgumentException("unknown fx type '" + m.get("type") + "' (" + WorldFx.PROGRAMS + ")");
+                String palName = str(m, "palette", null);
+                int pal = palName == null ? -1 : WorldFx.palette(palName);
+                if (palName != null && pal < 0) throw new IllegalArgumentException("unknown palette '" + palName + "' (" + WorldFx.PALETTES + ")");
+                boolean twoPoint = prog == WorldFx.BEAM || prog == WorldFx.ARC || prog == WorldFx.CONE || prog == WorldFx.METEOR;
+                Loc at = Loc.of(m.get("at"), twoPoint ? "eye" : "point", kc);
+                Loc to = twoPoint ? Loc.of(m.get("to"), "point", kc) : null;
+                Expr radius = ex(m, "radius", kc, 1), height = ex(m, "height", kc, 2), ticks = ex(m, "ticks", kc, 20);
+                String face = str(m, "face", "look").toLowerCase(Locale.ROOT);
+                String follow = str(m, "follow", "none").toLowerCase(Locale.ROOT);
+                int prio = (int) Math.round(Kit.Compiler.num(m.getOrDefault("priority", 1)));
+                String name = str(m, "name", null);
+                return (c, s) -> {
+                    LivingEntity f = switch (follow) { case "target" -> c.target; case "self" -> c.caster.entity; default -> null; };
+                    Location l = f != null ? f.getLocation() : at.resolve(c, s);
+                    if (l == null) return Step.NEXT;
+                    Location end = to == null ? null : to.resolve(c, s);
+                    if (twoPoint && end == null) return Step.NEXT;
+                    Vector facing = null;
+                    if (prog == WorldFx.WALL || prog == WorldFx.RIFT) {
+                        facing = face.equals("target") && c.target != null
+                                ? c.target.getLocation().toVector().subtract(l.toVector())
+                                : c.caster.entity.getEyeLocation().getDirection();
+                        facing.setY(0);
+                        if (facing.lengthSquared() < 1e-6) facing = new Vector(0, 0, 1);
+                    }
+                    int p = pal >= 0 ? pal : c.caster.kit.fxPalette;
+                    s.fx(c.caster, new WorldFx.Spec(prog, p, l, end, radius.eval(c), height.eval(c), facing,
+                            (int) Math.round(ticks.eval(c)), f, prio), name);
+                    return Step.NEXT;
+                };
+            }
+            case "blocks": {
+                // temporary wall: - blocks: {at: {from: self, forward: 3, flat: true}, width: 5, height: 3, material: PACKED_ICE, ticks: 80}
+                Loc at = Loc.of(m.get("at"), "point", kc);
+                Expr width = ex(m, "width", kc, 5), height = ex(m, "height", kc, 3), ticks = ex(m, "ticks", kc, 80);
+                org.bukkit.Material mat = org.bukkit.Material.matchMaterial(str(m, "material", "PACKED_ICE"));
+                if (mat == null || !mat.isBlock()) throw new IllegalArgumentException("unknown block material " + m.get("material"));
+                return (c, s) -> {
+                    Location l = at.resolve(c, s);
+                    if (l == null) return Step.NEXT;
+                    Vector f = c.caster.entity.getEyeLocation().getDirection().setY(0);
+                    if (f.lengthSquared() < 1e-6) f = new Vector(0, 0, 1);
+                    f.normalize();
+                    s.blocks(l, new Vector(-f.getZ(), 0, f.getX()), (int) Math.round(width.eval(c)), (int) Math.round(height.eval(c)),
+                            mat, (int) Math.round(ticks.eval(c)));
+                    return Step.NEXT;
+                };
+            }
+            case "fx-stop": {
+                String name = v instanceof Map ? str(m, "name", null) : String.valueOf(v);
+                return (c, s) -> {
+                    s.fxStop(c.caster, name);
                     return Step.NEXT;
                 };
             }
