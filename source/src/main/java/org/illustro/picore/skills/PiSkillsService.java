@@ -56,7 +56,8 @@ public final class PiSkillsService implements PiSkills {
     @Override
     public synchronized void registerSource(Plugin owner, File dir) {
         if (owner == null || dir == null) return;
-        sources.put(owner.getName(), dir);
+        // keyed by plugin + folder: one plugin may register several (a story dungeon: one kits folder per story)
+        sources.put(owner.getName() + "|" + dir.getAbsolutePath(), dir);
     }
 
     @Override

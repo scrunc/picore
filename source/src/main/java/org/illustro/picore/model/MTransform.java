@@ -258,6 +258,46 @@ public final class MTransform {
             qx = nqx; qy = nqy; qz = nqz; qw = nqw;
         }
 
+        /** Adds {@code w} of {@code d} (w = 1: same as {@link #blendIn}). Used for lerp-in/out of additive layers. */
+        public void blendWeighted(MTransform d, float w) {
+            if (d == IDENTITY || d == null || w <= 0f) return;
+            if (w >= 0.999f) { blendIn(d); return; }
+            float[] q = nlerp(0f, 0f, 0f, 1f, d.qx, d.qy, d.qz, d.qw, w);
+            blendIn(new MTransform(d.tx * w, d.ty * w, d.tz * w,
+                    1f + (d.sx - 1f) * w, 1f + (d.sy - 1f) * w, 1f + (d.sz - 1f) * w, q[0], q[1], q[2], q[3]));
+        }
+
+        /** Moves the accumulated delta {@code w} of the way to {@code d} (override layers fading in/out). */
+        public void lerpToward(MTransform d, float w) {
+            if (d == null) d = IDENTITY;
+            if (w >= 0.999f) {
+                tx = d.tx; ty = d.ty; tz = d.tz;
+                sx = d.sx; sy = d.sy; sz = d.sz;
+                qx = d.qx; qy = d.qy; qz = d.qz; qw = d.qw;
+                return;
+            }
+            if (w <= 0f) return;
+            tx += (d.tx - tx) * w; ty += (d.ty - ty) * w; tz += (d.tz - tz) * w;
+            sx += (d.sx - sx) * w; sy += (d.sy - sy) * w; sz += (d.sz - sz) * w;
+            float[] q = nlerp(qx, qy, qz, qw, d.qx, d.qy, d.qz, d.qw, w);
+            qx = q[0]; qy = q[1]; qz = q[2]; qw = q[3];
+        }
+
+        /** Appends a rotation (yaw about +Y, then pitch about +X, degrees) - head look. */
+        public void rotateYawPitch(float yawDeg, float pitchDeg) {
+            if (yawDeg == 0f && pitchDeg == 0f) return;
+            blendIn(MTransform.of(0f, 0f, 0f, 1f, 1f, 1f, yawDeg, pitchDeg, 0f));
+        }
+
+        private static float[] nlerp(float ax, float ay, float az, float aw,
+                                     float bx, float by, float bz, float bw, float t) {
+            if (ax * bx + ay * by + az * bz + aw * bw < 0f) { bx = -bx; by = -by; bz = -bz; bw = -bw; }
+            float x = ax + (bx - ax) * t, y = ay + (by - ay) * t, z = az + (bz - az) * t, w = aw + (bw - aw) * t;
+            float n = (float) Math.sqrt(x * x + y * y + z * z + w * w);
+            if (n < 1e-6f) return new float[]{0f, 0f, 0f, 1f};
+            return new float[]{x / n, y / n, z / n, w / n};
+        }
+
         public MTransform applyTo(MTransform base, double px, double py, double pz) {
             float rqx = base.qw * qx + base.qx * qw + base.qy * qz - base.qz * qy;
             float rqy = base.qw * qy - base.qx * qz + base.qy * qw + base.qz * qx;

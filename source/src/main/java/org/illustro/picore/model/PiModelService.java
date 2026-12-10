@@ -176,6 +176,8 @@ public final class PiModelService implements PiModels, Listener {
                 destroy(inst);
                 continue;
             }
+            inst.advanceLayers(nowNs);                     // events + ONCE ends run even when nobody watches
+            if (inst.isDestroyed()) continue;              // an event handler may have removed it
 
             RenderedModel r = inst.rendered();
             PacketDisplay carrier = r.carrier();

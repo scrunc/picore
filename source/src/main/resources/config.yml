@@ -27,6 +27,9 @@ modules:
   packs: true
   # PiDialogs — pixel-addressed custom Dialog UI screens + GUI-width scaler delivered via PiPacks.
   dialogs: true
+  # PiMobs — modelled mobs (Blockbench models on hidden vanilla bodies, PiSkills kits as abilities). Started only
+  # when a plugin first asks for it (PiTrials dungeons, ...). Needs models + skills.
+  mobs: true
 
 # PiPacks: plugins register a pack zip, PiCore hosts it and pushes it to players on request (1.20.3+ clients
 # stack several server packs; Bedrock / older clients are reported as UNSUPPORTED). Zips dropped into
@@ -42,7 +45,7 @@ packs:
     bind: "0.0.0.0"
     public-url: ""         # what players' clients download from, e.g. "http://1.2.3.4:25570"; blank = http://<server-ip>:<port>
     threads: 2
-    max-pack-mb: 8
+    max-pack-mb: 64        # story packs (PiTrials) can be 20+ MB
   prompt: ""               # line shown on the pack prompt; blank = none
   timeout-seconds: 45      # no answer from the client in this time = TIMEOUT
 

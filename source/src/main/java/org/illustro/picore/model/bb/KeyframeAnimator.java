@@ -40,7 +40,15 @@ public final class KeyframeAnimator implements AnimationFunction {
 
     @Override
     public MTransform apply(DriverContext ctx) {
-        double t = Math.max(0.0, ctx.stateTime);
+        return at(ctx.stateTime);
+    }
+
+    public double length() { return length; }
+    public LoopMode loop() { return loop; }
+
+    /** The bone delta {@code seconds} into this animation (loops wrap, once/hold clamp to the end). */
+    public MTransform at(double seconds) {
+        double t = Math.max(0.0, seconds);
         if (loop == LoopMode.LOOP && length > 1e-6) {
             t = t % length;
         } else if (length > 1e-6 && t > length) {

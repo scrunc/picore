@@ -35,6 +35,8 @@ public final class ModelNode {
     private int brightness = -1;
     private Double renderDistance = null;
 
+    private boolean headBone = false;
+
     private Boolean cachedAnimated;
     private Boolean cachedHasFx;
 
@@ -57,6 +59,60 @@ public final class ModelNode {
     public ModelNode renderDistance(Double dist) { this.renderDistance = dist; return this; }
     public ModelNode billboard(byte billboard) { this.billboard = billboard; return this; }
     public ModelNode add(ModelNode child) { children.add(child); invalidateFlags(); return this; }
+
+    /** Marks this bone as a head: it turns with {@link DriverContext#headYaw}/{@link DriverContext#headPitch}. */
+    public ModelNode headBone(boolean head) { this.headBone = head; invalidateFlags(); return this; }
+    public boolean headBone() { return headBone; }
+    public List<ModelNode> children() { return java.util.Collections.unmodifiableList(children); }
+
+    /** ModelEngine bone-name prefixes that tag a role; a lookup for "grab" also finds "p_grab". */
+    private static final String[] ROLE_PREFIXES = {"hi_", "h_", "p_", "g_", "b_", "tag_", "seg_", "l_", "r_"};
+
+    /** True when {@code nodeName} is {@code query}, ignoring case and any ModelEngine role prefix on the node. */
+    public static boolean boneNameMatches(String nodeName, String query) {
+        if (nodeName == null || query == null) return false;
+        if (nodeName.equalsIgnoreCase(query)) return true;
+        String n = nodeName.toLowerCase(java.util.Locale.ROOT);
+        for (String p : ROLE_PREFIXES) {
+            if (n.startsWith(p) && n.substring(p.length()).equalsIgnoreCase(query)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * World transform (relative to the model origin) of the first bone named {@code query}, evaluated now with
+     * {@code ctx} - works whether or not anyone is watching (the render loop only animates watched models).
+     */
+    public MTransform findWorld(String query, MTransform parentWorld, DriverContext ctx) {
+        MTransform world = composeStep(parentWorld, localAt(ctx, new MTransform.Mutable()));
+        if (name != null && (name.equalsIgnoreCase(query))) return world;
+        for (ModelNode c : children) {
+            MTransform r = c.findWorld(query, world, ctx);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    /** Like {@link #findWorld} but also matches ModelEngine role prefixes ({@code p_grab} for "grab"). */
+    public MTransform findWorldLoose(String query, MTransform parentWorld, DriverContext ctx) {
+        MTransform exact = findWorld(query, parentWorld, ctx);
+        return exact != null ? exact : findLoose(query, parentWorld, ctx);
+    }
+
+    private MTransform findLoose(String query, MTransform parentWorld, DriverContext ctx) {
+        MTransform world = composeStep(parentWorld, localAt(ctx, new MTransform.Mutable()));
+        if (boneNameMatches(name, query)) return world;
+        for (ModelNode c : children) {
+            MTransform r = c.findLoose(query, world, ctx);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    private boolean hiddenIn(DriverContext ctx) {
+        return ctx.hidden != null && name != null && !ctx.hidden.isEmpty()
+                && ctx.hidden.contains(name.toLowerCase(java.util.Locale.ROOT));
+    }
 
     public ModelNode anim(String trigger, AnimationFunction fn) {
         anims.computeIfAbsent(trigger.toLowerCase(), k -> new ArrayList<>()).add(fn);
@@ -92,7 +148,7 @@ public final class ModelNode {
 
     public boolean animated() {
         if (cachedAnimated != null) return cachedAnimated;
-        if (!anims.isEmpty() || !swaps.isEmpty() || !fx.isEmpty() || bindKey != null) {
+        if (!anims.isEmpty() || !swaps.isEmpty() || !fx.isEmpty() || bindKey != null || headBone) {
             return cachedAnimated = true;
         }
         for (ModelNode c : children) {
@@ -142,17 +198,36 @@ public final class ModelNode {
 
     private MTransform localAt(DriverContext ctx, MTransform.Mutable scratch) {
         boolean center = content != null && content.centerAnchored();
-        if (anims.isEmpty() && px == 0 && py == 0 && pz == 0 && !center) return local;
+        boolean head = headBone && (ctx.headYaw != 0f || ctx.headPitch != 0f);
+        if (anims.isEmpty() && !head && px == 0 && py == 0 && pz == 0 && !center) return local;
 
         scratch.reset();
         List<AnimationFunction> always = anims.get("always");
         if (always != null) {
             for (int i = 0, n = always.size(); i < n; i++) scratch.blendIn(always.get(i).apply(ctx));
         }
-        List<AnimationFunction> byState = anims.get(ctx.state.toLowerCase());
-        if (byState != null) {
-            for (int i = 0, n = byState.size(); i < n; i++) scratch.blendIn(byState.get(i).apply(ctx));
+        DriverContext.AnimLayer[] layers = ctx.layers;
+        if (layers != null) {
+            // Layered (ModelEngine-style): lowest first; an override layer replaces what lower layers did to this bone
+            for (DriverContext.AnimLayer layer : layers) {
+                if (layer == null) continue;
+                List<AnimationFunction> list = anims.get(layer.state());
+                if (list == null) continue;
+                for (int i = 0, n = list.size(); i < n; i++) {
+                    AnimationFunction fn = list.get(i);
+                    MTransform d = fn instanceof org.illustro.picore.model.bb.KeyframeAnimator ka
+                            ? ka.at(layer.time()) : fn.apply(ctx);
+                    if (layer.override() && i == 0) scratch.lerpToward(d, layer.weight());
+                    else scratch.blendWeighted(d, layer.weight());
+                }
+            }
+        } else {
+            List<AnimationFunction> byState = anims.get(ctx.state.toLowerCase());
+            if (byState != null) {
+                for (int i = 0, n = byState.size(); i < n; i++) scratch.blendIn(byState.get(i).apply(ctx));
+            }
         }
+        if (head) scratch.rotateYawPitch(ctx.headYaw, ctx.headPitch);
 
         if (center) {
             MTransform t = scratch.applyTo(local, 0, 0, 0);
@@ -207,6 +282,7 @@ public final class ModelNode {
                     MTransform[] outWorld, DisplayContent[] outContent, int idx, boolean parentAnimated) {
         boolean subtreeAnimated = parentAnimated || animated();
         MTransform world = composeStep(parentWorld, localAt(ctx, scratch));
+        if (hiddenIn(ctx)) world = world.scaled(0f, 0f, 0f);      // part visibility: the subtree collapses
         if (content != null) {
             if (subtreeAnimated) {
                 outWorld[idx] = world;

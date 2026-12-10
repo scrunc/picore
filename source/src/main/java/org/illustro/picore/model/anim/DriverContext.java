@@ -21,6 +21,19 @@ public final class DriverContext {
     public final double dt;
     public final Map<String, ItemStack> bindings;
 
+    /**
+     * Layered animation (PiCore 1.11): when set, these states play at once, lowest first, instead of the single
+     * {@link #state}. An {@code override} layer replaces what lower layers did to the bones it animates.
+     */
+    public AnimLayer[] layers;
+    /** Bone names hidden with their whole subtree (part visibility). */
+    public java.util.Set<String> hidden;
+    /** Head look relative to the body, degrees: applied to top-level {@code h_} bones (ModelEngine convention). */
+    public float headYaw, headPitch;
+
+    /** One playing animation state: its own clock, blend weight (lerp in/out) and override flag. */
+    public record AnimLayer(String state, double time, float weight, boolean override) { }
+
     public DriverContext(double clock, double progress, String state, int tier, double fuel,
                          double level, double tierLevel, double dt, Map<String, ItemStack> bindings) {
         this(clock, clock, progress, state, tier, fuel, level, tierLevel, dt, bindings);

@@ -323,6 +323,12 @@ public final class Kit {
                 case "dealt": return c -> c.caster.dealt;
                 case "casting": return c -> c.caster.vars[0] > c.now() ? 1 : 0;
                 case "has.target": return c -> c.target != null && c.target.isValid() ? 1 : 0;
+                case "moving": return c -> {
+                    var v = c.caster.entity.getVelocity();
+                    return v.getX() * v.getX() + v.getZ() * v.getZ() > 0.0004 ? 1 : 0;
+                };
+                case "hp.pct": return c -> c.caster.entity.getHealth() / Math.max(1, maxHp(c.caster.entity));
+                case "target.player": return c -> c.target instanceof org.bukkit.entity.Player ? 1 : 0;
                 case "target.hp": return c -> c.target == null ? 0 : c.target.getHealth();
                 case "target.maxhp": return c -> c.target == null ? 20 : maxHp(c.target);
                 case "self.x": return c -> c.caster.entity.getLocation().getX();

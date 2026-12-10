@@ -68,6 +68,10 @@ public final class SkillSession {
         final Vector offset;
         final Caster attachedTo;
         final String attachName;
+        long born;
+        int[] seqAt;
+        String[] seqState;
+        int seqIdx;
 
         Timed(ModelInstance mi, long until, LivingEntity follow, Vector offset, Caster attachedTo, String attachName) {
             this.mi = mi;
@@ -91,6 +95,7 @@ public final class SkillSession {
         int fxProg = -1;
         double fxLength;
         int fxPalette;
+        double gravity;             // blocks/tick^2 pulled off step.y each tick
 
         Proj(Ctx ctx, Location start, Vector dir, double speed, double range, double radius, ModelInstance mi, Particle trail,
              Step[] onHit, Step[] onBlock, Step[] onImpact) {
@@ -147,6 +152,9 @@ public final class SkillSession {
     public long now() { return tick; }
 
     public boolean isClosed() { return closed; }
+
+    /** The hooks this session was opened with (who may hit whom, damage, pack checks). */
+    public SkillHooks hooks() { return hooks; }
 
     /**
      * Gives {@code entity} kit {@code kitId} (leases it - parsed now if it wasn't loaded). Players get the kit's items
@@ -267,6 +275,35 @@ public final class SkillSession {
         return si >= 0 && cast(c, si);
     }
 
+    /** A mob caster starts each skill aimed at whatever its AI targets (players: none until a target step). */
+    private static LivingEntity defaultTarget(Caster c) {
+        if (c.entity instanceof org.bukkit.entity.Mob mob) {
+            LivingEntity t = mob.getTarget();
+            if (t != null && t.isValid() && !t.isDead() && t.getWorld() == mob.getWorld()) return t;
+        }
+        return null;
+    }
+
+    /**
+     * Runs skill {@code id}'s steps now, skipping lock, cooldown and {@code requires} (animation timeline events,
+     * spawn/death hooks). Returns false for an unknown skill.
+     */
+    public boolean trigger(Caster c, String id) {
+        if (c == null || closed) return false;
+        int si = c.kit.skillIndex(id);
+        if (si < 0) return false;
+        Ctx ctx = new Ctx(c, c.kit.skills[si]);
+        ctx.target = defaultTarget(c);
+        exec(ctx, c.kit.skills[si].steps, 0);
+        return true;
+    }
+
+    /** Runs a compiled step list in this session (registered steps that carry nested steps). */
+    public int run(Ctx c, Step[] steps) { return exec(c, steps, 0); }
+
+    /** Every caster of the session. */
+    public java.util.Collection<Caster> casters() { return java.util.Collections.unmodifiableCollection(casters.values()); }
+
     /** Hit-points of damage the last {@link SkillHooks#damage} call was asked to deal, or null outside one. */
     public Double damageInFlight() { return inFlight; }
 
@@ -301,6 +338,7 @@ public final class SkillSession {
             return false;
         }
         Ctx ctx = new Ctx(c, sk);
+        ctx.target = defaultTarget(c);
         if (sk.requires != null && !sk.requires.test(ctx)) return false;
         long cd = (long) Math.max(0, sk.cooldown.eval(ctx));
         if (cd > 0) setCooldown(c, si, cd);
@@ -315,6 +353,7 @@ public final class SkillSession {
         Skill sk = c.kit.skills[si];
         if (tick < c.readyAt[si]) return;
         Ctx ctx = new Ctx(c, sk);
+        ctx.target = defaultTarget(c);
         if (sk.requires != null && !sk.requires.test(ctx)) return;
         long cd = (long) Math.max(0, sk.cooldown.eval(ctx));
         if (cd > 0) setCooldown(c, si, cd);
@@ -434,6 +473,7 @@ public final class SkillSession {
                 continue;
             }
             pr.pos.add(pr.step);
+            if (pr.gravity > 0) pr.step.setY(pr.step.getY() - pr.gravity);
             if (pr.fx != null && pr.fx.alive()) {
                 if (twoPoint(pr.fxProg)) pr.fx.span(pr.pos.clone().subtract(pr.step.clone().normalize().multiply(pr.fxLength)), pr.pos);
                 else pr.fx.move(pr.pos);
@@ -455,8 +495,11 @@ public final class SkillSession {
                 destroy(t.mi);
                 if (t.attachedTo != null && t.attachedTo.attached != null) t.attachedTo.attached.remove(t.attachName, t.mi);
                 it.remove();
-            } else if (t.follow != null && t.follow.isValid()) {
-                t.mi.moveTo(t.follow.getLocation().add(t.offset));
+            } else {
+                if (t.follow != null && t.follow.isValid()) t.mi.moveTo(t.follow.getLocation().add(t.offset));
+                while (t.seqAt != null && t.seqIdx < t.seqAt.length && tick - t.born >= t.seqAt[t.seqIdx]) {
+                    t.mi.restartState(t.seqState[t.seqIdx++]);
+                }
             }
         }
     }
@@ -638,13 +681,25 @@ public final class SkillSession {
 
     void vfx(Caster c, String model, String state, Location at, Vector face, int ticks, LivingEntity follow, Vector offset, float scale,
              String name) {
+        vfx(c, model, state, at, face, ticks, follow, offset, scale, name, null, null);
+    }
+
+    void vfx(Caster c, String model, String state, Location at, Vector face, int ticks, LivingEntity follow, Vector offset, float scale,
+             String name, int[] seqAt, String[] seqState) {
         ModelInstance mi = spawn(c, model, state, at, face, follow != null, scale);
         if (mi == null) return;
         if (name != null) {                 // named: "detach: <name>" removes it early
             detach(c, name);
             c.attached().put(name, mi);
         }
-        timed.add(new Timed(mi, tick + Math.max(1, ticks), follow, offset, name == null ? null : c, name));
+        Timed t = new Timed(mi, tick + Math.max(1, ticks), follow, offset, name == null ? null : c, name);
+        if (seqAt != null && seqAt.length > 0) {
+            t.born = tick;
+            t.seqAt = seqAt;
+            t.seqState = seqState;
+            while (t.seqIdx < seqAt.length && seqAt[t.seqIdx] <= 0) t.seqIdx++;   // tick-0 state was the spawn state
+        }
+        timed.add(t);
     }
 
     /** Re-skins the kit item in {@code slot} with another item model (only while the pack is loaded). */
@@ -683,6 +738,13 @@ public final class SkillSession {
     void projectile(Ctx c, Location eye, Vector dir, double speed, double range, double radius, String model, String state,
                     double start, float scale, String trail, Step[] onHit, Step[] onBlock, Step[] onImpact,
                     int fxProg, int fxPal, double fxRadius, double fxLength) {
+        projectile(c, eye, dir, speed, range, radius, model, state, start, scale, trail, onHit, onBlock, onImpact,
+                fxProg, fxPal, fxRadius, fxLength, 0);
+    }
+
+    void projectile(Ctx c, Location eye, Vector dir, double speed, double range, double radius, String model, String state,
+                    double start, float scale, String trail, Step[] onHit, Step[] onBlock, Step[] onImpact,
+                    int fxProg, int fxPal, double fxRadius, double fxLength, double gravity) {
         ModelInstance mi = model == null ? null
                 : spawn(c.caster, model, state, eye.clone().add(dir.clone().multiply(start)), dir, true, scale);
         Particle tp = null;
@@ -691,6 +753,7 @@ public final class SkillSession {
             if (tp != null && tp.getDataType() != Void.class) tp = null;
         }
         Proj pr = new Proj(c.fork(), eye, dir, speed, range, radius, mi, tp, onHit, onBlock, onImpact);
+        pr.gravity = Math.max(0, gravity);
         if (fxProg >= 0) {
             pr.fxProg = fxProg;
             pr.fxLength = fxLength;
@@ -710,7 +773,7 @@ public final class SkillSession {
     }
 
     private static boolean twoPoint(int prog) {
-        return prog == WorldFx.BEAM || prog == WorldFx.ARC || prog == WorldFx.CONE || prog == WorldFx.METEOR;
+        return prog == WorldFx.BEAM || prog == WorldFx.ARC || prog == WorldFx.CONE || prog == WorldFx.METEOR || prog == WorldFx.SPEAR;
     }
 
     // ------------------------------------------------------------------ temporary blocks (walls)
@@ -771,7 +834,8 @@ public final class SkillSession {
             }
         }
         if (h == null) {
-            FxFallback.draw(spec);
+            try { FxFallback.draw(spec); }
+            catch (RuntimeException e) { owner.getLogger().fine("fx fallback: " + e); }   // never kill the session tick
             return;
         }
         if (name != null || spec.ticks() <= 0) fxLive.add(new FxRec(c, name, h));

@@ -29,13 +29,31 @@ final class Steps {
 
     static final Step[] NONE = new Step[0];
 
+    /** Step types plugins added ({@link PiSkills#registerStep}); looked up after the built-in ones. */
+    private static final Map<String, StepFactory> EXTRA = new java.util.concurrent.ConcurrentHashMap<>();
+
+    static void register(String type, StepFactory f) {
+        if (type == null || f == null) return;
+        EXTRA.put(StepArgs.key(type), f);
+    }
+
+    static void unregister(String type) { if (type != null) EXTRA.remove(StepArgs.key(type)); }
+
     static Step[] compile(List<?> raw, Kit.Compiler kc) {
         if (raw == null || raw.isEmpty()) return NONE;
         List<Step> out = new ArrayList<>(raw.size());
         for (Object o : raw) {
             if (!(o instanceof Map<?, ?> m) || m.isEmpty()) {
-                if ("stop".equals(String.valueOf(o))) out.add((c, s) -> Step.STOP);
-                else kc.warn("step is not a map: " + o);
+                String word = String.valueOf(o).trim().toLowerCase(Locale.ROOT);
+                if ("stop".equals(word)) { out.add((c, s) -> Step.STOP); continue; }
+                StepFactory f = o instanceof String ? EXTRA.get(word) : null;     // "- release", "- show", "- kill"
+                if (f == null) { kc.warn("step is not a map: " + o); continue; }
+                try {
+                    Step st = f.create(new StepArgs(word, null, kc));
+                    if (st != null) out.add(st);
+                } catch (RuntimeException ex) {
+                    kc.warn("step '" + word + "': " + ex.getMessage());
+                }
                 continue;
             }
             var e = m.entrySet().iterator().next();
@@ -121,16 +139,35 @@ final class Steps {
                 Vector off = vec(m.get("offset"));
                 Expr ticks = ex(m, "ticks", kc, 20), scale = ex(m, "scale", kc, 1);
                 String vname = str(m, "name", null);
+                // states: {0: spawn, 34: idle, 84: end} - the model switches state at those ticks after it appears
+                Map<String, Object> seq = map(m.get("states"));
+                int[] seqAt = new int[seq.size()];
+                String[] seqState = new String[seq.size()];
+                {
+                    int k = 0;
+                    for (var e2 : new java.util.TreeMap<>(seq.entrySet().stream().collect(java.util.stream.Collectors.toMap(
+                            e3 -> (int) Kit.Compiler.num(e3.getKey()), e3 -> String.valueOf(e3.getValue()), (a, b) -> b))).entrySet()) {
+                        seqAt[k] = e2.getKey();
+                        seqState[k++] = e2.getValue();
+                    }
+                }
                 return (c, s) -> {
                     Location l = at.resolve(c, s);
                     if (l == null) return Step.NEXT;
-                    String st = states.length == 0 ? null
+                    String st = states.length == 0 ? (seqState.length > 0 && seqAt[0] <= 0 ? seqState[0] : null)
                             : states[states.length == 1 ? 0 : ThreadLocalRandom.current().nextInt(states.length)].render(c);
                     LivingEntity f = switch (follow) { case "target" -> c.target; case "self" -> c.caster.entity; default -> null; };
                     if (f != null) l = f.getLocation().add(off);
-                    Vector dir = face ? c.caster.entity.getEyeLocation().getDirection() : null;
-                    if (dir != null && yawOnly) { dir.setY(0); if (dir.lengthSquared() < 1e-6) dir = null; else dir.normalize(); }
-                    s.vfx(c.caster, model, st, l, dir, (int) Math.round(ticks.eval(c)), f, off, (float) scale.eval(c), vname);
+                    Vector dir = switch (faceMode) {
+                        case "look", "yaw" -> c.caster.entity.getEyeLocation().getDirection();
+                        case "body" -> c.caster.facing();        // the caster's body / model facing (mobs)
+                        default -> null;
+                    };
+                    if (dir != null && (yawOnly || faceMode.equals("body"))) {
+                        dir.setY(0); if (dir.lengthSquared() < 1e-6) dir = null; else dir.normalize();
+                    }
+                    s.vfx(c.caster, model, st, l, dir, (int) Math.round(ticks.eval(c)), f, off, (float) scale.eval(c), vname,
+                            seqAt, seqState);
                     return Step.NEXT;
                 };
             }
@@ -374,15 +411,36 @@ final class Steps {
                 String fxPalName = str(fxm, "palette", null);
                 int fxPal = fxPalName == null ? -1 : WorldFx.palette(fxPalName);
                 Expr fxRadius = ex(fxm, "radius", kc, 0.8), fxLength = ex(fxm, "length", kc, 3);
+                // gravity: blocks/tick^2 pulled off the flight each tick (lobbed webs); aim: target = thrown at the
+                // target (a lob is aimed so it lands on them) instead of along the caster's look
+                Expr gravity = ex(m, "gravity", kc, 0);
+                boolean aimTarget = "target".equalsIgnoreCase(str(m, "aim", "look"));
                 return (c, s) -> {
                     Location eye = from.resolve(c, s);
                     if (eye == null) return Step.NEXT;
+                    double sp = speed.eval(c), g = gravity.eval(c);
                     Vector look = c.caster.entity.getEyeLocation().getDirection();
+                    if (aimTarget && c.target != null && c.target.getWorld() == eye.getWorld()) {
+                        Location te = c.target.getLocation().add(0, c.target.getHeight() * 0.5, 0);
+                        Vector d = te.toVector().subtract(eye.toVector());
+                        if (g > 0 && sp > 0) {
+                            double flat = Math.hypot(d.getX(), d.getZ());
+                            double ticks = Math.max(1, flat / sp);
+                            // vy so it comes down on them: dy = vy*t - g*t(t-1)/2
+                            double vy = (d.getY() + g * ticks * (ticks - 1) / 2) / ticks;
+                            Vector h = new Vector(d.getX(), 0, d.getZ());
+                            if (h.lengthSquared() > 1e-6) h.normalize().multiply(sp);
+                            look = h.setY(vy);
+                        } else if (d.lengthSquared() > 1e-6) {
+                            look = d.normalize();
+                        }
+                    }
                     for (double deg : yaws.length == 0 ? new double[]{0} : yaws) {
                         Vector dir = rotateY(look, Math.toRadians(deg));
-                        s.projectile(c, eye, dir, speed.eval(c), range.eval(c), radius.eval(c), model, state, start.eval(c),
+                        double vel = g > 0 && aimTarget ? dir.length() : sp;
+                        s.projectile(c, eye, dir, vel, range.eval(c), radius.eval(c), model, state, start.eval(c),
                                 (float) scale.eval(c), trail, onHit, onBlock, onImpact,
-                                fxProg, fxPal >= 0 ? fxPal : c.caster.kit.fxPalette, fxRadius.eval(c), fxLength.eval(c));
+                                fxProg, fxPal >= 0 ? fxPal : c.caster.kit.fxPalette, fxRadius.eval(c), fxLength.eval(c), g);
                     }
                     return Step.NEXT;
                 };
@@ -394,12 +452,29 @@ final class Steps {
                 boolean skipTarget = Boolean.TRUE.equals(m.get("skip-target"));   // chains: don't re-hit the current target
                 boolean fromCentre = "centre".equalsIgnoreCase(str(m, "push-from", "caster"))
                         || "center".equalsIgnoreCase(str(m, "push-from", "caster"));   // knockback relative to the area
+                // cone: only victims within <deg> of where the caster faces (MythicMobs @LivingInCone)
+                double cone = m.get("cone") == null ? 360 : Kit.Compiler.num(m.get("cone"));
+                // unique: each victim is hit at most once per cast for this key (a lingering hazard ticking every tick)
+                Object uq = m.get("unique");
+                String uniqueKey = uq == null || Boolean.FALSE.equals(uq) ? null : Boolean.TRUE.equals(uq) ? "area" : String.valueOf(uq);
                 return (c, s) -> {
                     Location l = at.resolve(c, s);
                     if (l == null) return Step.NEXT;
                     LivingEntity skip = skipTarget ? c.target : null;
+                    Vector facing = null;
+                    if (cone < 359.9) {
+                        facing = c.caster.facing();
+                        facing.setY(0);
+                        if (facing.lengthSquared() > 1e-6) facing.normalize(); else facing = null;
+                    }
+                    double cosHalf = Math.cos(Math.toRadians(cone / 2));
                     for (LivingEntity t : s.nearby(c.caster, l, radius.eval(c), (int) limit.eval(c) + (skip != null ? 1 : 0))) {
                         if (t == skip) continue;
+                        if (facing != null) {
+                            Vector to = t.getLocation().toVector().subtract(c.caster.entity.getLocation().toVector()).setY(0);
+                            if (to.lengthSquared() > 0.04 && to.normalize().dot(facing) < cosHalf) continue;
+                        }
+                        if (uniqueKey != null && !c.firstHit(uniqueKey, t)) continue;
                         Ctx f = c.fork();
                         f.target = t;
                         f.point = l.clone();
@@ -475,7 +550,8 @@ final class Steps {
                 String palName = str(m, "palette", null);
                 int pal = palName == null ? -1 : WorldFx.palette(palName);
                 if (palName != null && pal < 0) throw new IllegalArgumentException("unknown palette '" + palName + "' (" + WorldFx.PALETTES + ")");
-                boolean twoPoint = prog == WorldFx.BEAM || prog == WorldFx.ARC || prog == WorldFx.CONE || prog == WorldFx.METEOR;
+                boolean twoPoint = prog == WorldFx.BEAM || prog == WorldFx.ARC || prog == WorldFx.CONE || prog == WorldFx.METEOR
+                        || prog == WorldFx.SPEAR;
                 Loc at = Loc.of(m.get("at"), twoPoint ? "eye" : "point", kc);
                 Loc to = twoPoint ? Loc.of(m.get("to"), "point", kc) : null;
                 Expr radius = ex(m, "radius", kc, 1), height = ex(m, "height", kc, 2), ticks = ex(m, "ticks", kc, 20);
@@ -490,7 +566,10 @@ final class Steps {
                     Location end = to == null ? null : to.resolve(c, s);
                     if (twoPoint && end == null) return Step.NEXT;
                     Vector facing = null;
-                    if (prog == WorldFx.WALL || prog == WorldFx.RIFT) {
+                    if (prog == WorldFx.SLASH) {
+                        facing = c.caster.entity.getEyeLocation().getDirection();   // the cut faces where you look
+                        if (face.equals("flat")) facing.setY(0);
+                    } else if (prog == WorldFx.WALL || prog == WorldFx.RIFT) {
                         facing = face.equals("target") && c.target != null
                                 ? c.target.getLocation().toVector().subtract(l.toVector())
                                 : c.caster.entity.getEyeLocation().getDirection();
@@ -520,6 +599,51 @@ final class Steps {
                     return Step.NEXT;
                 };
             }
+            case "pull": {
+                // pulls the target toward the caster (or a location): {strength: 1.2, to: self, up: 0.2}
+                Expr strength = v instanceof Map ? ex(m, "strength", kc, 1) : Expr.of(v, kc, Expr.ONE);
+                Expr up = ex(m, "up", kc, 0.15);
+                Loc to = Loc.of(m.get("to"), "self", kc);
+                return (c, s) -> {
+                    if (c.target == null || !c.target.isValid()) return Step.NEXT;
+                    Location dest = to.resolve(c, s);
+                    if (dest == null || dest.getWorld() != c.target.getWorld()) return Step.NEXT;
+                    Vector d = dest.toVector().subtract(c.target.getLocation().toVector());
+                    if (d.lengthSquared() < 0.01) return Step.NEXT;
+                    d.normalize().multiply(strength.eval(c));
+                    d.setY(d.getY() + up.eval(c));
+                    c.target.setVelocity(d);
+                    return Step.NEXT;
+                };
+            }
+            case "stun": {
+                // can't move or jump for N ticks (MythicMobs stun)
+                Expr ticks = v instanceof Map ? ex(m, "ticks", kc, 40) : Expr.of(v, kc, Expr.constant(40));
+                boolean onSelf = "self".equalsIgnoreCase(str(m, "on", "target"));
+                return (c, s) -> {
+                    LivingEntity e = onSelf ? c.caster.entity : c.target;
+                    if (e == null || !e.isValid()) return Step.NEXT;
+                    int t = Math.max(1, (int) Math.round(ticks.eval(c)));
+                    e.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.SLOWNESS, t, 9, false, false, true));
+                    e.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.JUMP_BOOST, t, 250, false, false, false));
+                    e.setVelocity(new Vector(0, Math.min(0, e.getVelocity().getY()), 0));
+                    return Step.NEXT;
+                };
+            }
+            case "shield-break": {
+                // a blocking target drops the shield and can't raise it for N ticks
+                Expr ticks = v instanceof Map ? ex(m, "ticks", kc, 60) : Expr.of(v, kc, Expr.constant(60));
+                return (c, s) -> {
+                    if (!(c.target instanceof org.bukkit.entity.Player p)) return Step.NEXT;
+                    int t = Math.max(1, (int) Math.round(ticks.eval(c)));
+                    if (p.isBlocking()) {
+                        p.clearActiveItem();
+                        p.getWorld().playSound(p.getLocation(), org.bukkit.Sound.ITEM_SHIELD_BREAK, 1f, 1f);
+                    }
+                    p.setCooldown(org.bukkit.Material.SHIELD, t);
+                    return Step.NEXT;
+                };
+            }
             case "fx-stop": {
                 String name = v instanceof Map ? str(m, "name", null) : String.valueOf(v);
                 return (c, s) -> {
@@ -527,8 +651,13 @@ final class Steps {
                     return Step.NEXT;
                 };
             }
-            default:
-                throw new IllegalArgumentException("unknown step type");
+            default: {
+                StepFactory f = EXTRA.get(type);
+                if (f == null) throw new IllegalArgumentException("unknown step type");
+                Step st = f.create(new StepArgs(type, v, kc));
+                if (st == null) throw new IllegalArgumentException("could not be built");
+                return st;
+            }
         }
     }
 
@@ -618,7 +747,7 @@ final class Steps {
 
         Location resolve(Ctx c, SkillSession s) {
             LivingEntity me = c.caster.entity;
-            Location l = switch (base) {
+            Location l = base.startsWith("bone.") ? c.caster.boneLocation(base.substring(5)) : switch (base) {
                 case "self" -> me.getLocation();
                 case "eye" -> me.getEyeLocation();
                 case "target" -> c.target == null ? null : c.target.getLocation();

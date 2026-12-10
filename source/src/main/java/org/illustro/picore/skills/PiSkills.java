@@ -15,7 +15,7 @@ import java.util.Collection;
  */
 public interface PiSkills {
 
-    /** Adds a folder whose sub-folders are kits (e.g. the kits a plugin ships in its jar). Re-registering replaces it. */
+    /** Adds a folder whose sub-folders are kits (e.g. the kits a plugin ships in its jar). A plugin may add several; re-registering the same folder is a no-op. */
     void registerSource(Plugin owner, File dir);
 
     /** Every kit id that can be leased (directory names only - nothing is parsed). */
@@ -32,6 +32,13 @@ public interface PiSkills {
 
     /** Drops a kit's parsed form now (next lease re-reads the YAML). In-use kits are kept. */
     void reload(String kitId);
+
+    /**
+     * Adds a step type to the kit language for every kit compiled from now on ({@code - <type>: ...}). Built-in
+     * types win; registering the same type again replaces it. PiCore's mob module adds {@code anim}, {@code speed},
+     * {@code summon} ... this way.
+     */
+    default void registerStep(String type, StepFactory factory) { Steps.register(type, factory); }
 
     /** Short status text for {@code /picore skills}. */
     String describe();

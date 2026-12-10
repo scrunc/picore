@@ -34,19 +34,20 @@ final class FxFallback {
         double r = Math.max(0.2, s.radius());
         ThreadLocalRandom rnd = ThreadLocalRandom.current();
         switch (s.program()) {
-            case WorldFx.BEAM, WorldFx.ARC, WorldFx.CONE, WorldFx.METEOR -> {
+            case WorldFx.BEAM, WorldFx.ARC, WorldFx.CONE, WorldFx.METEOR, WorldFx.SPEAR -> {
                 if (s.to() == null || s.to().getWorld() != w) return;
                 Vector step = s.to().toVector().subtract(at.toVector());
                 int n = (int) Math.min(60, Math.max(4, step.length() * 3));
                 step.multiply(1.0 / n);
                 Location p = at.clone();
                 for (int i = 0; i <= n; i++) {
-                    double j = s.program() == WorldFx.ARC ? 0.25 : 0;
-                    w.spawnParticle(Particle.DUST, p.clone().add(rnd.nextDouble(-j, j), rnd.nextDouble(-j, j), rnd.nextDouble(-j, j)), 1, 0, 0, 0, 0, d);
+                    Location q = p.clone();
+                    if (s.program() == WorldFx.ARC) q.add(rnd.nextDouble(-0.25, 0.25), rnd.nextDouble(-0.25, 0.25), rnd.nextDouble(-0.25, 0.25));
+                    w.spawnParticle(Particle.DUST, q, 1, 0, 0, 0, 0, d);
                     p.add(step);
                 }
             }
-            case WorldFx.NOVA, WorldFx.SIGIL, WorldFx.CRESCENT, WorldFx.CLOUD -> {
+            case WorldFx.NOVA, WorldFx.SIGIL, WorldFx.CRESCENT, WorldFx.CLOUD, WorldFx.HALO, WorldFx.SLASH -> {
                 int n = (int) Math.min(64, 12 + r * 10);
                 for (int i = 0; i < n; i++) {
                     double a = i * Math.PI * 2 / n;

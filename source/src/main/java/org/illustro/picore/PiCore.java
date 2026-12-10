@@ -43,6 +43,8 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
     private org.illustro.picore.pack.PiPackService packs;
     private org.illustro.picore.dialog.PiDialogService dialogs;
     private volatile org.illustro.picore.skills.PiSkillsService skills;   // built on first getSkills() (ADR 0121)
+    private volatile org.illustro.picore.mob.PiMobService mobs;           // built on first getMobs() (ADR 0140)
+    private org.illustro.picore.world.PiWorlds worlds;                    // shared world + instance-slot management (ADR 0140)
 
     public static PiCore getInstance() {
         return instance;
@@ -113,6 +115,28 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
         }
     }
 
+    /**
+     * Modelled mobs (ADR 0140): Blockbench models on hidden vanilla bodies, fighting with PiSkills kits. Null when
+     * {@code modules.mobs} (or models / skills) is off. Built on the FIRST call, like PiSkills.
+     */
+    public org.illustro.picore.mob.PiMobs getMobs() {
+        var m = mobs;
+        if (m != null || !isEnabled() || !getConfig().getBoolean("modules.mobs", true) || models == null) return m;
+        if (getSkills() == null) return null;
+        synchronized (this) {
+            if (mobs == null) {
+                mobs = new org.illustro.picore.mob.PiMobService(this);
+                getServer().getServicesManager().register(org.illustro.picore.mob.PiMobs.class, mobs, this,
+                        org.bukkit.plugin.ServicePriority.Normal);
+                getLogger().info("[PiMobs] Started on demand.");
+            }
+            return mobs;
+        }
+    }
+
+    /** Managed arena / instance worlds and their slot grids (ADR 0140). Never null while PiCore is enabled. */
+    public org.illustro.picore.world.PiWorlds getWorlds() { return worlds; }
+
     /** Shared ffmpeg/yt-dlp locator, or null when {@code modules.audio} is off. */
     public org.illustro.picore.audio.MediaTools getMediaTools() {
         return audio == null ? null : audio.media();
@@ -159,6 +183,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
         }
 
         // 3c. Optional engines, published as Bukkit services
+        this.worlds = new org.illustro.picore.world.PiWorlds(this);
         if (getConfig().getBoolean("modules.morph", true)) {
             this.morph = new org.illustro.picore.morph.PiMorphService(this);
         }
@@ -252,6 +277,8 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
             models.shutdown();
             models = null;
         }
+        if (mobs != null) { mobs.shutdown(); mobs = null; }          // before skills: mobs hold skill sessions
+        if (worlds != null) { worlds.shutdown(); worlds = null; }
         if (skills != null) { skills.shutdown(); skills = null; }
         if (dialogs != null) { dialogs.shutdown(); dialogs = null; }
         if (packs != null) { packs.shutdown(); packs = null; }

@@ -23,6 +23,8 @@ public final class Caster {
     double dealt;
     boolean skinned;
     Map<String, ModelInstance> attached;   // named attached models (lazily created)
+    ModelInstance body;                     // the caster's own body model (modelled mobs) - bone.<name> locations
+    float bodyYaw = Float.NaN;              // facing of that body (NaN = use the entity's)
 
     Caster(SkillSession session, LivingEntity entity, Kit kit) {
         this.session = session;
@@ -35,6 +37,31 @@ public final class Caster {
     }
 
     public LivingEntity entity() { return entity; }
+
+    /** The model that IS this caster (a modelled mob's body); {@code bone.<name>} locations read its bones. */
+    public ModelInstance body() { return body; }
+    public void body(ModelInstance model) { this.body = model; }
+
+    /** The yaw the body model faces (a mob whose model turns on its own); NaN = the entity's own yaw. */
+    public void bodyYaw(float yaw) { this.bodyYaw = yaw; }
+
+    /** Where a bone of the body model is now, or the entity's location when there is no such bone / no body. */
+    public org.bukkit.Location boneLocation(String bone) {
+        if (body != null && !body.isDestroyed()) {
+            org.bukkit.Location l = body.boneLocation(bone);
+            if (l != null) return l;
+        }
+        return entity.getLocation();
+    }
+
+    /** Horizontal-ish direction the caster faces: its body model when it has one, else its look. */
+    public org.bukkit.util.Vector facing() {
+        if (!Float.isNaN(bodyYaw)) {
+            double r = Math.toRadians(bodyYaw);
+            return new org.bukkit.util.Vector(-Math.sin(r), 0, Math.cos(r));
+        }
+        return entity.getLocation().getDirection();
+    }
     public Player player() { return entity instanceof Player p ? p : null; }
     public Kit kit() { return kit; }
     public double dealt() { return dealt; }

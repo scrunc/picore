@@ -63,7 +63,42 @@ public final class BbModelCompiler {
             double defaultFrameSeconds
     ) { }
 
-    private record ParsedTex(String hash, byte[] png, int uvW, int uvH) { }
+    private record ParsedTex(String hash, byte[] png, int uvW, int uvH, java.awt.image.BufferedImage img) { }
+
+    /**
+     * ModelEngine bone names that are never drawn: {@code hitbox} sizes the entity, {@code tag_name} anchors the
+     * nametag. Their cubes are measured ({@code hitbox}) and dropped.
+     */
+    private static boolean isHitboxBone(String name) { return name != null && name.equalsIgnoreCase("hitbox"); }
+
+    /** True when every face of the cube samples only fully transparent texels (ModelEngine "locator" cubes). */
+    private static boolean fullyTransparent(Map<String, FaceData> faces, List<ParsedTex> textures) {
+        if (faces.isEmpty()) return true;
+        for (FaceData fd : faces.values()) {
+            ParsedTex pt = textures.get(fd.texIdx);
+            java.awt.image.BufferedImage img = pt.img();
+            if (img == null) return false;                       // can't tell: keep it
+            double sx = img.getWidth() / (double) pt.uvW();
+            double frameH = img.getWidth() * (double) pt.uvH() / pt.uvW();
+            double sy = img.getHeight() >= frameH * 2 - 0.5 ? sx : img.getHeight() / (double) pt.uvH();
+            int x0 = (int) Math.floor(Math.min(fd.uv[0], fd.uv[2]) * sx), x1 = (int) Math.ceil(Math.max(fd.uv[0], fd.uv[2]) * sx);
+            int y0 = (int) Math.floor(Math.min(fd.uv[1], fd.uv[3]) * sy), y1 = (int) Math.ceil(Math.max(fd.uv[1], fd.uv[3]) * sy);
+            x0 = Math.max(0, Math.min(img.getWidth() - 1, x0)); y0 = Math.max(0, Math.min(img.getHeight() - 1, y0));
+            x1 = Math.max(x0 + 1, Math.min(img.getWidth(), x1)); y1 = Math.max(y0 + 1, Math.min(img.getHeight(), y1));
+            for (int y = y0; y < y1; y++) {
+                for (int x = x0; x < x1; x++) {
+                    if ((img.getRGB(x, y) >>> 24) != 0) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static java.awt.image.BufferedImage decodePng(byte[] png) {
+        if (png == null || png.length == 0) return null;
+        try { return javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(png)); }
+        catch (IOException | RuntimeException e) { return null; }
+    }
 
     private record CubeData(
             String uuid,
@@ -242,7 +277,7 @@ public final class BbModelCompiler {
                         entries.put("assets/" + ns + "/textures/item/bb/" + hash + ".png.mcmeta", meta.getBytes(StandardCharsets.UTF_8));
                     }
                 }
-                textures.add(new ParsedTex(hash, png, Math.max(1, uvW), Math.max(1, uvH)));
+                textures.add(new ParsedTex(hash, png, Math.max(1, uvW), Math.max(1, uvH), decodePng(png)));
             }
         }
 
@@ -272,6 +307,7 @@ public final class BbModelCompiler {
                         faces.put(face, new FaceData(uv, texIdx, fRot));
                     }
                 }
+                if (vis && fullyTransparent(faces, textures)) vis = false;   // invisible locator: no display entity
                 cubes.put(uuid, new CubeData(uuid, from, to, origin, rot, vis, faces));
             }
         }
@@ -306,13 +342,38 @@ public final class BbModelCompiler {
                 outA.addProperty("name", a.has("name") ? a.get("name").getAsString().toLowerCase(Locale.ROOT) : "animation");
                 outA.addProperty("loop", a.has("loop") ? a.get("loop").getAsString().toLowerCase(Locale.ROOT) : "once");
                 outA.addProperty("length", a.has("length") ? a.get("length").getAsDouble() : 0.0);
+                // Blockbench "override": the animation replaces lower layers on the bones it animates instead of adding
+                outA.addProperty("override", a.has("override") && a.get("override").isJsonPrimitive() && a.get("override").getAsBoolean());
 
                 JsonObject outAnimators = new JsonObject();
+                JsonArray events = new JsonArray();
                 if (a.has("animators")) {
                     for (var entry : a.getAsJsonObject("animators").entrySet()) {
                         String boneUuid = entry.getKey();
                         JsonObject animator = entry.getValue().getAsJsonObject();
                         if (!animator.has("keyframes") || animator.getAsJsonArray("keyframes").size() == 0) continue;
+                        if ("effect".equals(animator.has("type") ? animator.get("type").getAsString() : "")
+                                || "effects".equals(boneUuid)) {
+                            // timeline keyframes ("mm:<skill>", "pi:<skill>" ...) become animation events
+                            for (JsonElement ke : animator.getAsJsonArray("keyframes")) {
+                                JsonObject kf = ke.getAsJsonObject();
+                                if (!"timeline".equals(kf.has("channel") ? kf.get("channel").getAsString() : "")) continue;
+                                if (!kf.has("data_points")) continue;
+                                for (JsonElement dpe : kf.getAsJsonArray("data_points")) {
+                                    JsonObject dp = dpe.getAsJsonObject();
+                                    String script = dp.has("script") ? dp.get("script").getAsString().trim() : "";
+                                    if (script.isEmpty()) continue;
+                                    for (String line : script.split("[\\r\\n;]+")) {
+                                        if (line.isBlank()) continue;
+                                        JsonObject ev = new JsonObject();
+                                        ev.addProperty("t", round4(kf.get("time").getAsDouble()));
+                                        ev.addProperty("script", line.trim());
+                                        events.add(ev);
+                                    }
+                                }
+                            }
+                            continue;
+                        }
 
                         JsonObject ch = new JsonObject();
                         JsonArray posArr = new JsonArray();
@@ -350,6 +411,7 @@ public final class BbModelCompiler {
                     }
                 }
                 outA.add("animators", outAnimators);
+                if (!events.isEmpty()) outA.add("events", events);
                 animsJson.add(outA);
             }
         }
@@ -357,9 +419,40 @@ public final class BbModelCompiler {
         JsonObject modelObj = new JsonObject();
         modelObj.addProperty("id", modelId);
         modelObj.addProperty("fullbright", fullbright);
+        double[] hb = hitboxSize(rootBone, cubes);
+        if (hb != null) {
+            JsonArray hba = new JsonArray();
+            hba.add(round4(hb[0]));
+            hba.add(round4(hb[1]));
+            modelObj.add("hitbox", hba);
+        }
         modelObj.add("root", treeJson);
         modelObj.add("animations", animsJson);
         return modelObj;
+    }
+
+    /** {width, height} in blocks of the cubes in the first {@code hitbox} bone (ModelEngine convention), or null. */
+    private static double[] hitboxSize(BoneNode bone, Map<String, CubeData> cubes) {
+        if (isHitboxBone(bone.name) && !bone.cubeUuids.isEmpty()) {
+            double[] lo = {Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE};
+            double[] hi = {-Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
+            boolean any = false;
+            for (String cu : bone.cubeUuids) {
+                CubeData c = cubes.get(cu);
+                if (c == null) continue;
+                any = true;
+                for (int a = 0; a < 3; a++) {
+                    lo[a] = Math.min(lo[a], Math.min(c.from[a], c.to[a]));
+                    hi[a] = Math.max(hi[a], Math.max(c.from[a], c.to[a]));
+                }
+            }
+            if (any) return new double[]{Math.max(hi[0] - lo[0], hi[2] - lo[2]) / 16.0, (hi[1] - lo[1]) / 16.0};
+        }
+        for (BoneNode c : bone.children) {
+            double[] r = hitboxSize(c, cubes);
+            if (r != null) return r;
+        }
+        return null;
     }
 
     private static void parseOutlinerChild(JsonElement oe, BoneNode parent, Map<String, JsonObject> groupMeta) {
@@ -407,7 +500,7 @@ public final class BbModelCompiler {
         String itemKey = null;
         double fitScale = 1.0;
 
-        if (bone.visible && !bone.cubeUuids.isEmpty()) {
+        if (bone.visible && !bone.cubeUuids.isEmpty() && !isHitboxBone(bone.name)) {
             List<CubeData> visCubes = new ArrayList<>();
             for (String cu : bone.cubeUuids) {
                 CubeData c = cubes.get(cu);
@@ -627,8 +720,38 @@ public final class BbModelCompiler {
         // Collect animations from primary (and fallback to frame 0's animations under "always" + named states)
         Map<String, Map<String, KeyframeAnimator>> animsByBone = parseAnimations(primary);
 
-        ModelNode root = buildRuntimeNode(ns, primary.getAsJsonObject("root"), "", frameNodes, animsByBone, frameSeconds, fullbright);
-        return new Model(id, root);
+        ModelNode root = buildRuntimeNode(ns, primary.getAsJsonObject("root"), "", frameNodes, animsByBone, frameSeconds, fullbright, false);
+        Model model = new Model(id, root).animations(parseAnimInfo(primary));
+        if (primary.has("hitbox") && primary.get("hitbox").isJsonArray()) {
+            JsonArray hb = primary.getAsJsonArray("hitbox");
+            if (hb.size() >= 2) model.hitbox(hb.get(0).getAsDouble(), hb.get(1).getAsDouble());
+        }
+        return model;
+    }
+
+    private static Map<String, Model.AnimInfo> parseAnimInfo(JsonObject modelJson) {
+        Map<String, Model.AnimInfo> out = new LinkedHashMap<>();
+        if (!modelJson.has("animations")) return out;
+        for (JsonElement ae : modelJson.getAsJsonArray("animations")) {
+            JsonObject a = ae.getAsJsonObject();
+            String state = a.get("name").getAsString().toLowerCase(Locale.ROOT);
+            KeyframeAnimator.LoopMode loop = switch (a.get("loop").getAsString().toLowerCase(Locale.ROOT)) {
+                case "loop" -> KeyframeAnimator.LoopMode.LOOP;
+                case "hold" -> KeyframeAnimator.LoopMode.HOLD;
+                default -> KeyframeAnimator.LoopMode.ONCE;
+            };
+            boolean override = a.has("override") && a.get("override").getAsBoolean();
+            List<Model.AnimEvent> events = new ArrayList<>();
+            if (a.has("events")) {
+                for (JsonElement ee : a.getAsJsonArray("events")) {
+                    JsonObject ev = ee.getAsJsonObject();
+                    events.add(new Model.AnimEvent(ev.get("t").getAsDouble(), ev.get("script").getAsString()));
+                }
+                events.sort(Comparator.comparingDouble(Model.AnimEvent::time));
+            }
+            out.put(state, new Model.AnimInfo(state, a.get("length").getAsDouble(), loop, override, events));
+        }
+        return out;
     }
 
     private static void indexBones(JsonObject node, String path, Map<String, JsonObject> out) {
@@ -650,9 +773,13 @@ public final class BbModelCompiler {
             List<Map<String, JsonObject>> frameNodes,
             Map<String, Map<String, KeyframeAnimator>> animsByBone,
             double frameSeconds,
-            boolean fullbright
+            boolean fullbright,
+            boolean underHead
     ) {
         String name = nodeJson.has("name") ? nodeJson.get("name").getAsString() : "b";
+        String lname = name.toLowerCase(Locale.ROOT);
+        // ModelEngine: h_/hi_ bones follow the head; only the outermost one turns (the rest inherit it)
+        boolean head = !underHead && (lname.startsWith("h_") || lname.startsWith("hi_"));
         String uuid = nodeJson.get("uuid").getAsString();
 
         float tx = nodeJson.get("tx").getAsFloat();
@@ -685,6 +812,7 @@ public final class BbModelCompiler {
 
         ModelNode node = baseContent != null ? ModelNode.leaf(baseContent, local) : ModelNode.group(local);
         node.name(name).inheritScale(true);
+        if (head) node.headBone(true);
         if (fullbright && baseContent != null) node.brightness(15);
 
         if (swapFrames != null) {
@@ -704,7 +832,8 @@ public final class BbModelCompiler {
             for (int i = 0; i < arr.size(); i++) {
                 JsonObject c = arr.get(i).getAsJsonObject();
                 String cname = c.has("name") ? c.get("name").getAsString() : "b";
-                node.add(buildRuntimeNode(ns, c, path + "/" + i + ":" + cname, frameNodes, animsByBone, frameSeconds, fullbright));
+                node.add(buildRuntimeNode(ns, c, path + "/" + i + ":" + cname, frameNodes, animsByBone, frameSeconds, fullbright,
+                        underHead || head));
             }
         }
         return node;
