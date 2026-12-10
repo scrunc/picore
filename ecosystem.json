@@ -1,9 +1,9 @@
 {
   "MorphicGames": {
-    "latest": "1.46.1",
+    "latest": "1.47.0",
     "min_core_version": "1.10.0",
     "mandatory": false,
-    "notes": "Gun FFA Deploy scene: a LOADOUT card HUD (camo swatches, mouse/key controls, pulsing DEPLOY button), scroll / right-click / left-click / F controls, the loadout opens during the countdown, your own character on a Mannequin. Map Morph: 3 big rotating arenas with a rain morph every 7 min. Camo suits. CHROMA: fixed the turn crash that auto-passed humans; every HUD pack republished with the matching text shader pair (the HUD and chat no longer vanish after Gun FFA). Needs PiCore 1.10.0+.",
+    "notes": "Vehicle Wars FX: tank cannon fire, hits, kills and wrecks now use flipbook sprites (muzzle blast with flame jets and a smoke plume, billowing fireballs, dissolving smoke columns, ground shock rings, scorch marks, spark streaks, burning wrecks, shell tracers) plus screen shader FX (cannon recoil, directional armour cracks, mud on the lens, critical-damage loop, inside-smoke fog, pickup sweeps) and the Gun FFA kill / death styles. Fixed the tank aim freezing while driving (the root no longer teleports the driver). Needs PiCore 1.10.0+.",
     "download_notice": "Download update from your customer portal or DevsDiary distribution channel."
   },
   "PixelUtilities": {
