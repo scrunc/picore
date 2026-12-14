@@ -71,6 +71,12 @@ public interface PiPacks {
     /** True when PiCore's built-in HTTP pack server is active and serving registered zip files. */
     default boolean isHttpRunning() { return false; }
 
+    /** Resolves a YAML-registered glyph id (from plugins/PiCore/glyphs/*.yml) to its Unicode char, or "". */
+    default String glyph(String id) { return ""; }
+
+    /** Composes a pixel-exact positive/negative horizontal advance (-511..+511 px) in minecraft:default. */
+    default String space(int px) { return ""; }
+
     /** One registered pack. */
     interface Pack {
         String owner();

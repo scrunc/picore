@@ -1,5 +1,7 @@
 # PiDialogs — Pixel-Addressed Custom Dialog UI & GUI-Width Scaler
 
+For ready-to-edit screens, use [PiCore Custom Dialog Menu](tools/picore-custom-dialog-menu/SKILL.md). The current Twilight Arcade kit includes the original sprite atlas, five JSON examples, an offline preview renderer and a Java generator.
+
 `org.illustro.picore.dialog` (`modules.dialogs`, Bukkit service `PiDialogs`, or `PiCore.getInstance().getDialogs()`)
 
 PiDialogs renders **full custom textured UI screens** inside Minecraft **1.21.6+** (Paper `1.21.11`, `26.2+`) using Paper's native Dialog API (`player.showDialog` + `PlayerCustomClickEvent`) — replacing chest menus with arbitrary pixel-addressed canvases, clickable cards, custom weapon/item art, stat bars, outlined text, live refresh, and **automatic Wide ↔ Compact shape adaptation**.

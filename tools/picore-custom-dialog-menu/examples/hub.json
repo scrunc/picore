@@ -1,0 +1,15 @@
+{"name":"PortalHub","layers":[
+  {"image":"sky","x":0,"y":0},
+  {"image":"eclipse0","x":220,"y":5,"frames":16},
+  {"text":"375 shards","x":360,"y":27,"max":77,"color":"white","bold":false,"key":"balance"},
+  {"image":"scenes","x":13,"y":65,"action":"scenes"},
+  {"text":"8 unlocked","x":76,"y":152,"max":86,"color":"white","bold":false,"action":"scenes","key":"scenes"},
+  {"image":"frames","x":147,"y":65,"action":"frames"},
+  {"text":"4 unlocked","x":210,"y":152,"max":86,"color":"white","bold":false,"action":"frames","key":"frames"},
+  {"image":"transit","x":281,"y":65,"action":"transit"},
+  {"text":"5 unlocked","x":344,"y":152,"max":86,"color":"white","bold":false,"action":"transit","key":"transit"},
+  {"image":"routes","x":13,"y":183,"action":"routes"},
+  {"text":"3 of 4 active","x":108,"y":206,"max":130,"color":"white","bold":false,"action":"routes","key":"routes"},
+  {"image":"access","x":213,"y":183,"action":"access"},
+  {"text":"Friends only","x":316,"y":206,"max":130,"color":"white","bold":false,"action":"access","key":"access"}
+]}

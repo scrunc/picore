@@ -1,0 +1,17 @@
+{"name":"RewardMenu","layers":[
+  {"image":"station_picker","x":0,"y":0},
+  {"text":"REWARDS","x":210,"y":11,"max":300,"color":"gold","bold":true},
+  {"image":"case_tall_tiara","x":89,"y":60,"action":"daily"},
+  {"image":"crest_daily","x":103,"y":63,"action":"daily"},
+  {"text":"DAILY","x":126,"y":117,"max":68,"color":"white","bold":true,"action":"daily"},
+  {"text":"View","x":126,"y":134,"max":68,"color":"mint","bold":false,"action":"daily","key":"daily"},
+  {"image":"case_tall_diadem","x":169,"y":60,"action":"weekly"},
+  {"image":"crest_starter","x":183,"y":63,"action":"weekly"},
+  {"text":"WEEKLY","x":206,"y":117,"max":68,"color":"white","bold":true,"action":"weekly"},
+  {"text":"View","x":206,"y":134,"max":68,"color":"mint","bold":false,"action":"weekly","key":"weekly"},
+  {"image":"case_tall_monarch","x":249,"y":60,"action":"season"},
+  {"image":"crest_monarch","x":263,"y":63,"action":"season"},
+  {"text":"SEASON","x":286,"y":117,"max":68,"color":"white","bold":true,"action":"season"},
+  {"text":"View","x":286,"y":134,"max":68,"color":"mint","bold":false,"action":"season","key":"season"},
+  {"text":"Pick a reward to preview","x":210,"y":185,"max":300,"color":"sky","bold":false}
+]}

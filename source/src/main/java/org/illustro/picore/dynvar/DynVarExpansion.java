@@ -61,6 +61,34 @@ public class DynVarExpansion extends PlaceholderExpansion {
             return MathEvaluator.eval(expr);
         }
 
+        // PiPacks Glyph Codepoint Escape: %picore_glyph_code_<id>%
+        if (params.regionMatches(true, 0, "glyph_code_", 0, 11)) {
+            var pks = plugin.getPacks();
+            if (pks instanceof org.illustro.picore.pack.PiPackService svc) {
+                var def = svc.compiler().glyph(params.substring(11));
+                return def != null ? def.unicodeEscape() : "";
+            }
+            return "";
+        }
+
+        // PiPacks Glyph: %picore_glyph_<id>%
+        if (params.regionMatches(true, 0, "glyph_", 0, 6)) {
+            var pks = plugin.getPacks();
+            return pks != null ? pks.glyph(params.substring(6)) : "";
+        }
+
+        // PiPacks Space Shift: %picore_space_<px>% (e.g. %picore_space_-8%, %picore_space_12%)
+        if (params.regionMatches(true, 0, "space_", 0, 6)) {
+            var pks = plugin.getPacks();
+            if (pks == null) return "";
+            try {
+                int px = Integer.parseInt(params.substring(6).trim());
+                return pks.space(px);
+            } catch (NumberFormatException ignored) {
+                return "";
+            }
+        }
+
         // Template / Lore Block: %picore_t_<template>%
         if (params.regionMatches(true, 0, "t_", 0, 2)) {
             String name = params.substring(2).trim();

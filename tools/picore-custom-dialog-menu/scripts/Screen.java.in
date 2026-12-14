@@ -1,0 +1,33 @@
+package arcade;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.Map;
+import java.util.Set;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEventSource;
+import net.kyori.adventure.text.format.TextColor;
+import org.illustro.picore.dialog.PiGlyphPack;
+import org.illustro.picore.dialog.PiDialogCanvas;
+
+/** Generated from JSON. Call install once before sealing the pack. */
+public final class @NAME@ {
+    private static final String P="@PATH@";
+    private static void load(PiGlyphPack pack,String id) {
+        try (var in=@NAME@.class.getResourceAsStream("/"+P+id+".png")) {
+            if (in==null) throw new IllegalStateException("Missing "+P+id);
+            pack.putPng(P+id,in.readAllBytes());
+        } catch (IOException ex) { throw new UncheckedIOException(ex); }
+    }
+    public static void install(PiGlyphPack pack) {
+        if (pack.isSealed()) throw new IllegalStateException("Already sealed");
+        @INSTALL@
+    }
+    public static PiDialogCanvas draw(PiGlyphPack pack, Map<String,String> values,
+            Map<String,TextColor> colors, Map<String,ClickEvent> clicks,
+            Map<String,HoverEventSource<?>> tips, boolean animate) {
+        var c=new PiDialogCanvas(pack,420,236);
+        @DRAW@
+        return c;
+    }
+}

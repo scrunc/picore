@@ -7,6 +7,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.plugin.Plugin;
@@ -38,6 +39,7 @@ public final class PiPackService implements PiPacks, Listener {
 
     private final PiCore plugin;
     private final PackHttpServer http;
+    private final PiPackCompiler compiler;
     private final Map<String, Entry> packs = new ConcurrentHashMap<>();          // owner:id (lower case)
     private final Map<UUID, Map<UUID, Sent>> players = new ConcurrentHashMap<>(); // player -> pack uuid -> state
     private final Map<UUID, Map<UUID, Integer>> expectedDiscards = new ConcurrentHashMap<>();
@@ -45,6 +47,7 @@ public final class PiPackService implements PiPacks, Listener {
     private String prompt = "";
     private int timeoutSeconds = 45;
     private long maxBytes = 8L * 1024 * 1024;
+    private List<String> autoSend = List.of();
 
     private record Entry(String owner, String id, UUID uuid, String url, String sha1, byte[] hash, long size, File file)
             implements Pack { }
@@ -63,12 +66,27 @@ public final class PiPackService implements PiPacks, Listener {
     public PiPackService(PiCore plugin) {
         this.plugin = plugin;
         this.http = new PackHttpServer(plugin.getLogger());
+        this.compiler = new PiPackCompiler(plugin);
         applyConfig(true);
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         plugin.getServer().getServicesManager().register(PiPacks.class, this, plugin, ServicePriority.Normal);
+        PiPackCompiler.BuildResult built = compiler.build();
+        if (built.zipFile() != null) {
+            plugin.getLogger().info("[Packs] " + built.message());
+        }
         int found = loadFolder();
         plugin.getLogger().info("[Packs] ready - HTTP host " + (http.running() ? "on " + baseUrl : "off")
-                + ", " + found + " pack(s) from plugins/PiCore/packs/.");
+                + ", " + found + " pack(s) from plugins/PiCore/packs/"
+                + (autoSend.isEmpty() ? "" : ", auto-send: " + autoSend) + ".");
+        // Re-compile once after all dependent plugins finish onEnable() so merged folders/assets are included on first boot.
+        if (!plugin.getConfig().getStringList("packs.compiler.merge-folders").isEmpty()) {
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                PiPackCompiler.BuildResult post = buildAndReload(false);
+                if (post.ok() && post.zipFile() != null) {
+                    plugin.getLogger().info("[Packs] Post-boot unified rebuild: " + post.message());
+                }
+            });
+        }
     }
 
     private void applyConfig(boolean startHttp) {
@@ -77,6 +95,12 @@ public final class PiPackService implements PiPacks, Listener {
         prompt = ChatColor.translateAlternateColorCodes('&', c.getString("prompt", ""));
         timeoutSeconds = Math.max(5, c.getInt("timeout-seconds", 45));
         maxBytes = Math.max(1, c.getInt("http.max-pack-mb", 8)) * 1024L * 1024L;
+        List<String> rawAuto = c.getStringList("auto-send");
+        List<String> cleaned = new ArrayList<>();
+        for (String s : rawAuto) {
+            if (s != null && !s.isBlank()) cleaned.add(s.trim().toLowerCase(Locale.ROOT));
+        }
+        autoSend = List.copyOf(cleaned);
         if (!startHttp) return;
         int port = c.getInt("http.port", 0);
         String publicUrl = c.getString("http.public-url", "");
@@ -94,9 +118,10 @@ public final class PiPackService implements PiPacks, Listener {
         }
     }
 
-    /** Re-reads prompt / timeout (starts HTTP host if it was off and port is now configured) and re-scans plugins/PiCore/packs/. */
+    /** Re-reads prompt / timeout / auto-send, recompiles glyphs+assets, and re-scans plugins/PiCore/packs/. */
     public int reload() {
         applyConfig(!http.running());
+        compiler.build();
         // Prune PiCore folder packs whose zip files were deleted.
         File dir = new File(plugin.getDataFolder(), "packs");
         String prefix = (plugin.getName() + ":").toLowerCase(Locale.ROOT);
@@ -106,6 +131,34 @@ public final class PiPackService implements PiPacks, Listener {
             }
         }
         return loadFolder();
+    }
+
+    public PiPackCompiler compiler() { return compiler; }
+
+    @Override
+    public String glyph(String id) { return compiler.glyphChar(id); }
+
+    @Override
+    public String space(int px) { return compiler.space(px); }
+
+    /** Rebuilds the compiled pack from glyphs/*.yml + assets/, reloads the HTTP host, and optionally pushes to online players. */
+    public PiPackCompiler.BuildResult buildAndReload(boolean pushOnline) {
+        applyConfig(!http.running());
+        PiPackCompiler.BuildResult res = compiler.build();
+        loadFolder();
+        if (pushOnline && res.ok() && res.zipFile() != null) {
+            Pack pk = get(plugin, res.packId());
+            if (pk != null) {
+                for (Player p : Bukkit.getOnlinePlayers()) {
+                    if (supports(p)) load(p, pk, true);
+                }
+            }
+        }
+        return res;
+    }
+
+    public String exportItemsAdder(String namespace) {
+        return compiler.exportItemsAdder(namespace);
     }
 
     private int loadFolder() {
@@ -366,6 +419,26 @@ public final class PiPackService implements PiPacks, Listener {
         for (CompletableFuture<PackStatus> f : w) {
             try { f.complete(st); } catch (RuntimeException ex) { plugin.getLogger().warning("[Packs] callback failed: " + ex); }
         }
+    }
+
+    @EventHandler
+    public void onJoin(PlayerJoinEvent e) {
+        if (autoSend.isEmpty()) return;
+        Player player = e.getPlayer();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!player.isOnline() || !supports(player)) return;
+            boolean sendAllFolder = autoSend.contains("*");
+            String folderPrefix = (plugin.getName() + ":").toLowerCase(Locale.ROOT);
+            for (Entry pk : packs.values()) {
+                String k = pk.key().toLowerCase(Locale.ROOT);
+                boolean match = (sendAllFolder && k.startsWith(folderPrefix))
+                        || autoSend.contains(k)
+                        || autoSend.contains(pk.id().toLowerCase(Locale.ROOT));
+                if (match) {
+                    load(player, pk, true);
+                }
+            }
+        }, 10L);
     }
 
     @EventHandler

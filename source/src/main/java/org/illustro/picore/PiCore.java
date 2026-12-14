@@ -436,7 +436,9 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
         if (args.length >= 2 && (args[0].equalsIgnoreCase("packs") || args[0].equalsIgnoreCase("pack")) && packs != null) {
             String last = args[args.length - 1].toLowerCase();
             List<String> opts = new ArrayList<>();
-            if (args.length == 2) opts.addAll(List.of("list", "send", "unload", "status"));
+            if (args.length == 2) opts.addAll(List.of("list", "build", "glyphs", "export", "reload", "send", "unload", "status"));
+            else if (args.length == 3 && args[1].equalsIgnoreCase("build")) opts.add("push");
+            else if (args.length == 3 && args[1].equalsIgnoreCase("export")) opts.add("itemsadder");
             else if (args.length == 3) for (Player pl : Bukkit.getOnlinePlayers()) opts.add(pl.getName());
             else if (args.length == 4) for (var pk : packs.packs()) opts.add(pk.key());
             List<String> out = new ArrayList<>();
@@ -452,7 +454,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
         return Collections.emptyList();
     }
 
-    /** /picore packs [list | send <player> <owner:id> | unload <player> <owner:id> | status <player>] */
+    /** /picore packs [list | build [push] | glyphs [page] | export itemsadder [ns] | reload | send <player> <owner:id> | unload <player> <owner:id> | status <player>] */
     private boolean packsCommand(CommandSender sender, String[] args) {
         if (packs == null) {
             sender.sendMessage(ChatColor.RED + "The packs module is off (modules.packs).");
@@ -463,9 +465,53 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
             for (String line : packs.describe()) sender.sendMessage(line);
             return true;
         }
+        if (op.equals("build")) {
+            boolean push = args.length >= 3 && (args[2].equalsIgnoreCase("push") || args[2].equalsIgnoreCase("--push"));
+            var res = packs.buildAndReload(push);
+            sender.sendMessage((res.ok() ? ChatColor.GREEN : ChatColor.RED) + "[PiPacks] " + res.message()
+                    + (push && res.ok() ? ChatColor.GRAY + " Pushed to online players." : ""));
+            return true;
+        }
+        if (op.equals("reload")) {
+            reloadConfig();
+            int n = packs.reload();
+            sender.sendMessage(ChatColor.GREEN + "[PiPacks] Reloaded (" + n + " pack(s), " + packs.compiler().allGlyphs().size() + " glyph(s)).");
+            return true;
+        }
+        if (op.equals("glyphs")) {
+            var all = new ArrayList<>(packs.compiler().allGlyphs().values());
+            if (all.isEmpty()) {
+                sender.sendMessage(ChatColor.GRAY + "[PiPacks] No glyphs registered. Add YAML files in plugins/PiCore/glyphs/ and run /picore packs build.");
+                return true;
+            }
+            int page = 1;
+            if (args.length >= 3) { try { page = Math.max(1, Integer.parseInt(args[2])); } catch (NumberFormatException ignored) {} }
+            int perPage = 12;
+            int pages = Math.max(1, (all.size() + perPage - 1) / perPage);
+            page = Math.min(page, pages);
+            sender.sendMessage(ChatColor.AQUA + "PiPacks Glyphs " + ChatColor.GRAY + "(" + all.size() + " total, page " + page + "/" + pages + ")");
+            int start = (page - 1) * perPage;
+            int end = Math.min(all.size(), start + perPage);
+            for (int i = start; i < end; i++) {
+                var g = all.get(i);
+                sender.sendMessage(ChatColor.DARK_GRAY + "  • " + ChatColor.WHITE + g.codepoint() + ChatColor.RESET + " "
+                        + ChatColor.YELLOW + g.id() + ChatColor.DARK_GRAY + " (" + g.unicodeEscape() + ") "
+                        + ChatColor.GRAY + "%picore_glyph_" + g.id() + "%");
+            }
+            return true;
+        }
+        if (op.equals("export")) {
+            if (args.length >= 3 && args[2].equalsIgnoreCase("itemsadder")) {
+                String ns = args.length >= 4 ? args[3] : "";
+                sender.sendMessage(ChatColor.GREEN + "[PiPacks] " + packs.exportItemsAdder(ns));
+                return true;
+            }
+            sender.sendMessage(ChatColor.RED + "Usage: /picore packs export itemsadder [namespace]");
+            return true;
+        }
         Player target = args.length >= 3 ? Bukkit.getPlayerExact(args[2]) : null;
         if (target == null) {
-            sender.sendMessage(ChatColor.RED + "Usage: /picore packs [list | send <player> <owner:id> | unload <player> <owner:id> | status <player>]");
+            sender.sendMessage(ChatColor.RED + "Usage: /picore packs [list | build [push] | glyphs [page] | export itemsadder [ns] | reload | send <player> <owner:id> | unload <player> <owner:id> | status <player>]");
             return true;
         }
         if (op.equals("status")) {
