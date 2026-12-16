@@ -1,5 +1,5 @@
 name: picore
-license: open
+license: MIT                     # LICENSE at repo root (scrunc/picore); added 2026-12-16 so plugins that auto-download PiCore pass a clear right to use it
 source: source/
 status: in-progress
 group: org.illustro.picore

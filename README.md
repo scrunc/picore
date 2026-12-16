@@ -75,3 +75,7 @@ PiCore provides the unified architecture for all custom plugins across the serve
 mvn clean package
 ```
 Generates `PiCore.jar`.
+
+## License
+
+PiCore is released under the [MIT License](LICENSE). Plugins built on PiCore (and that download it automatically) may be licensed differently; see each plugin's own licence.
