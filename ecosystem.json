@@ -1,9 +1,9 @@
 {
   "MorphicGames": {
-    "latest": "1.48.0",
+    "latest": "1.50.0",
     "min_core_version": "1.10.0",
     "mandatory": false,
-    "notes": "Vehicle Wars: Howler (artillery) retired; 4 new tanks - Buzzsaw (gun-only six-barrel gatling, 18-round hitscan bursts), Volt (railgun beam that pierces every tank in line), Hornet (6-rocket guided salvo), Inferno (flamethrower cone that sets tanks burning). Compact 8-tank Garage. Vehicle Wars FX: tank cannon fire, hits, kills and wrecks now use flipbook sprites (muzzle blast with flame jets and a smoke plume, billowing fireballs, dissolving smoke columns, ground shock rings, scorch marks, spark streaks, burning wrecks, shell tracers) plus screen shader FX (cannon recoil, directional armour cracks, mud on the lens, critical-damage loop, inside-smoke fog, pickup sweeps) and the Gun FFA kill / death styles. Fixed the tank aim freezing while driving (the root no longer teleports the driver). Tank FFA is endless (no timer / kill goal); tournaments keep both (tournament-time-limit / tournament-kill-limit). Needs PiCore 1.10.0+.",
+    "notes": "Queue Machines: an arcade-style machine that shows every starting, queued, FFA and started game on a big map screen and joins them with a tap. 5 top-game buttons, Quick Join, Leave and a Notify bell; per-player lit buttons and action bar. Fully editable (queue-machines.yml + swappable style files). /mg admin machine place|move|rotate|set|snapshot. With PiCore 1.12.0 the screen is a per-player touch menu (all games, game modes, FFA arenas, kits) instead of chest menus, and deck buttons sink when pressed. Needs PiCore 1.10.0+ (1.12.0 for screen menus). Since then: the ALL GAMES screen opens a category page first (categories, layout and every label/colour in screen-ui.json); Duel/Bed Wars cabinet text and colours and per-game category/tagline/lore (new game-info.yml) are configurable; new textured style arcade-neon (resource-pack models, lights swap models) - players need the mg_qm pack.",
     "download_notice": "Download update from your customer portal or DevsDiary distribution channel."
   },
   "PixelUtilities": {
