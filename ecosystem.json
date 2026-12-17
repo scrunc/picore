@@ -14,10 +14,10 @@
     "download_notice": "Download update from your customer portal or DevsDiary distribution channel."
   },
   "PixelKOTH": {
-    "latest": "2.3.0",
+    "latest": "2.3.1",
     "min_core_version": "1.3.0",
     "mandatory": false,
-    "notes": "First release as PixelKOTH. PiCore downloads itself; fine-grained permissions (koth.arena/setup/start/stop/reload/audio, koth.bypass); audience scopes for announcements and the sidebar; the sidebar hands back players' previous scoreboard; offline winners get rewards on next join; fixed prize pool by default; the Crown can no longer be stashed, dropped or lost; hoppers can't take score orbs; arena delete asks to confirm and keeps a copy in trash/; arena capture no longer freezes the server; every message in messages.yml; config files gain new keys automatically and are checked on start.",
+    "notes": "2.3.1: animated gradient sidebar with item icons and player faces (numbers hidden), styled chat, /koth join, a diamond loot table for the top 3 and participants, pots off by default; match history only counts players in the event; data files are saved safely (no corruption on a crash); an outdated PiCore is caught on start and the newest one is staged for the next restart; the PiCore download ignores the host GITHUB_TOKEN; countdown marks are never skipped; /koth reload during an event leaves the arenas alone; the remaining chat lines, wand text and the save-template screen are in messages.yml.",
     "download_notice": "Download update from your customer portal or DevsDiary distribution channel."
   }
 }
