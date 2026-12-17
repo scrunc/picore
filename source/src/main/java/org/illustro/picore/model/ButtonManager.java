@@ -16,8 +16,10 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -35,6 +37,8 @@ public final class ButtonManager implements Listener {
     private final DisplayTracker tracker;
     private final Supplier<Collection<ModelInstance>> instances;
     private final Map<UUID, PacketDisplay> hover = new HashMap<>();
+    /** Parts mid-press (sunk), so a second click can't take the sunk pose as the rest pose. */
+    private final java.util.Set<PacketDisplay> pressing = new java.util.HashSet<>();
     private final Map<UUID, ModelInstance> hoverInstance = new HashMap<>();
     private final Map<UUID, Long> lastPress = new HashMap<>();
     private BukkitTask task;
@@ -145,7 +149,9 @@ public final class ButtonManager implements Listener {
             inst.buttonHandler().onPress(inst, p, d, d.button().action());
         }
 
-        if (!d.locked()) {
+        // static parts are pinned (locked) for speed - a press still moves them; only an animation lock stops it
+        if (!pressing.contains(d) && (!d.locked() || d.pinned())) {
+            pressing.add(d);
             MTransform rest = d.transform();
             double[] dir = d.button().push();
             float[] wDir = RenderedModel.yawAboutColumn(inst.facing())
@@ -154,11 +160,32 @@ public final class ButtonManager implements Listener {
             d.lock(true);
             d.forceTransform(rest.translated(wDir[0] * depth, wDir[1] * depth, wDir[2] * depth));
             tracker.refresh(d, 1);
+            // parts that ride along (an icon or label on the cap)
+            List<PacketDisplay> riders = new ArrayList<>();
+            List<MTransform> riderRest = new ArrayList<>();
+            if (!d.button().with().isEmpty())
+                for (PacketDisplay x : inst.rendered().leaves())
+                    if (x != d && x.partName() != null && d.button().with().contains(x.partName())
+                            && (!x.locked() || x.pinned()) && !pressing.contains(x)) {
+                        pressing.add(x);
+                        MTransform r = x.transform();
+                        riders.add(x); riderRest.add(r);
+                        x.lock(true);
+                        x.forceTransform(r.translated(wDir[0] * depth, wDir[1] * depth, wDir[2] * depth));
+                        tracker.refresh(x, 1);
+                    }
             plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                pressing.remove(d);
+                pressing.removeAll(riders);
                 if (!inst.isDestroyed()) {
                     d.forceTransform(rest);
                     d.lock(false);
                     tracker.refresh(d, 1);
+                    for (int i = 0; i < riders.size(); i++) {
+                        riders.get(i).forceTransform(riderRest.get(i));
+                        riders.get(i).lock(false);
+                        tracker.refresh(riders.get(i), 1);
+                    }
                 }
             }, PRESS_TICKS);
         }

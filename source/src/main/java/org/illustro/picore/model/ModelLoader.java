@@ -105,7 +105,7 @@ public final class ModelLoader {
                 push = ButtonSpec.direction(btn.getString("push"));
             }
             node.button(new ButtonSpec(action, hover, content, lit, btn.getString("lit_when"),
-                    btn.getDouble("depth", 0.03), label, push));
+                    btn.getDouble("depth", 0.03), label, push, btn.getStringList("with")));
         }
 
         String bb = sec.getString("billboard");

@@ -36,6 +36,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * {@link PiScreens} implementation. Frame placement and the RGB→palette lookup table come from ArcadeCab's
@@ -188,6 +189,12 @@ public final class PiScreenService implements PiScreens, Listener {
     @Override
     public PiScreen screenAt(Entity e) { return screenOf(e); }
 
+    @EventHandler
+    public void onQuit(org.bukkit.event.player.PlayerQuitEvent e) {
+        UUID id = e.getPlayer().getUniqueId();
+        for (Screen s : screens.values()) { s.own.remove(id); s.seen.remove(id); }
+    }
+
     // ------------------------------------------------------------------ colour
 
     @SuppressWarnings("deprecation")
@@ -221,6 +228,26 @@ public final class PiScreenService implements PiScreens, Listener {
         final ItemFrame[] frames;
         final byte[][] tiles;
         final int[] tileVersion;
+        final MapView[] views;
+        /** Per-player canvases (touch menus) and what each player's map canvases currently hold, per tile. */
+        final Map<UUID, Own> own = new HashMap<>();
+        final Map<UUID, long[]> seen = new HashMap<>();
+        int gens;
+
+        final class Own {
+            final PiCanvas canvas;
+            final byte[][] tiles;
+            final int[] version;
+            final long gen;
+            Own(long gen) {
+                this.gen = gen;
+                canvas = new PiCanvas(Screen.this.canvas.width(), Screen.this.canvas.height());
+                System.arraycopy(Screen.this.canvas.px, 0, canvas.px, 0, canvas.px.length);
+                tiles = new byte[cols * rows][];
+                for (int i = 0; i < tiles.length; i++) tiles[i] = Screen.this.tiles[i].clone();
+                version = new int[cols * rows];
+            }
+        }
 
         Screen(String full, String id, World world, BlockFace face, int cols, int rows, Block topLeft) {
             this.full = full; this.id = id; this.world = world; this.face = face; this.cols = cols; this.rows = rows; this.topLeft = topLeft;
@@ -228,28 +255,32 @@ public final class PiScreenService implements PiScreens, Listener {
             this.frames = new ItemFrame[cols * rows];
             this.tiles = new byte[cols * rows][MAP * MAP];
             this.tileVersion = new int[cols * rows];
+            this.views = new MapView[cols * rows];
             canvas.clear(0x000000);
         }
 
         void attach(int idx, ItemFrame f, MapView v) {
             frames[idx] = f;
+            views[idx] = v;
             for (MapRenderer r : new ArrayList<>(v.getRenderers())) v.removeRenderer(r);
             v.addRenderer(new Tile(idx));
         }
 
         private final class Tile extends MapRenderer {
             final int idx;
-            int seen = -1;
 
-            Tile(int idx) { super(false); this.idx = idx; }
+            Tile(int idx) { super(true); this.idx = idx; }          // contextual: each player gets their own canvas
 
             @Override
             @SuppressWarnings("deprecation")
             public void render(MapView view, MapCanvas c, Player player) {
-                int v = tileVersion[idx];
-                if (v == seen) return;
-                seen = v;
-                byte[] t = tiles[idx];
+                UUID id = player.getUniqueId();
+                Own o = own.get(id);
+                long stamp = o != null ? (o.gen << 32) | (o.version[idx] & 0xFFFFFFFFL) : tileVersion[idx];
+                long[] s = seen.computeIfAbsent(id, k -> { long[] a = new long[cols * rows]; Arrays.fill(a, Long.MIN_VALUE); return a; });
+                if (s[idx] == stamp) return;
+                s[idx] = stamp;
+                byte[] t = o != null ? o.tiles[idx] : tiles[idx];
                 for (int y = 0; y < MAP; y++)
                     for (int x = 0; x < MAP; x++) c.setPixel(x, y, t[y * MAP + x]);
             }
@@ -280,6 +311,42 @@ public final class PiScreenService implements PiScreens, Listener {
                     }
                 }
         }
+
+        @Override
+        public PiCanvas canvas(Player viewer) {
+            return own.computeIfAbsent(viewer.getUniqueId(), k -> new Own(++gens)).canvas;
+        }
+
+        @Override
+        public void push(Player viewer) {
+            Own o = own.get(viewer.getUniqueId());
+            if (o == null) return;
+            int w = o.canvas.width();
+            byte[] tmp = new byte[MAP * MAP];
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++) {
+                    for (int y = 0; y < MAP; y++) {
+                        int row = (r * MAP + y) * w + c * MAP;
+                        for (int x = 0; x < MAP; x++) tmp[y * MAP + x] = match(o.canvas.px[row + x]);
+                    }
+                    int idx = r * cols + c;
+                    if (Arrays.equals(tmp, o.tiles[idx])) continue;
+                    System.arraycopy(tmp, 0, o.tiles[idx], 0, tmp.length);
+                    o.version[idx]++;
+                    if (views[idx] != null) viewer.sendMap(views[idx]);
+                }
+        }
+
+        @Override
+        public void release(Player viewer) {
+            if (own.remove(viewer.getUniqueId()) == null) return;
+            long[] s = seen.get(viewer.getUniqueId());
+            for (int i = 0; i < views.length; i++)
+                if (views[i] != null && (s == null || s[i] != tileVersion[i])) viewer.sendMap(views[i]);
+        }
+
+        @Override
+        public boolean hasOwn(Player viewer) { return own.containsKey(viewer.getUniqueId()); }
 
         @Override
         public Location center() {
