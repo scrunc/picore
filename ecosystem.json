@@ -1,9 +1,9 @@
 {
   "MorphicGames": {
-    "latest": "1.50.0",
+    "latest": "1.50.3",
     "min_core_version": "1.10.0",
     "mandatory": false,
-    "notes": "Queue Machines: an arcade-style machine that shows every starting, queued, FFA and started game on a big map screen and joins them with a tap. 5 top-game buttons, Quick Join, Leave and a Notify bell; per-player lit buttons and action bar. Fully editable (queue-machines.yml + swappable style files). /mg admin machine place|move|rotate|set|snapshot. With PiCore 1.12.0 the screen is a per-player touch menu (all games, game modes, FFA arenas, kits) instead of chest menus, and deck buttons sink when pressed. Needs PiCore 1.10.0+ (1.12.0 for screen menus). Since then: the ALL GAMES screen opens a category page first (categories, layout and every label/colour in screen-ui.json); Duel/Bed Wars cabinet text and colours and per-game category/tagline/lore (new game-info.yml) are configurable; new textured style arcade-neon (resource-pack models, lights swap models) - players need the mg_qm pack.",
+    "notes": "Parkour Race is now Grand Ascent: one long course (about 2,500 blocks, 8 themed zones that get harder, 46 checkpoints, ladder towers, an ice zone) in place of the short generated sprints. Players pick the course size in the /mg menu (Sprint, Foothills, Midway, Grand; set under course-sizes). New Parkour Race sidebar: top 10 with checkpoints, tries and finish times, plus your own rank. max-tries (default 40): run out and you're out of the race. 1-block jumps and head pads (a barrier with a block-sized player head, 102 built-in textures or your own head-textures). Ghost records last up to 60 minutes; bots follow the winding course. Since 1.50.0: Queue Machines (arcade machine that lists and joins games; per-player touch screen with PiCore 1.12.0; style arcade-neon needs the mg_qm pack).",
     "download_notice": "Download update from your customer portal or DevsDiary distribution channel."
   },
   "PixelUtilities": {
