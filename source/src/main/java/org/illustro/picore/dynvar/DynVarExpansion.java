@@ -95,6 +95,37 @@ public class DynVarExpansion extends PlaceholderExpansion {
             return manager.getTemplateString(name);
         }
 
+        // Device Prompt counts:
+        // %picore_device_pc_online%, %picore_device_pc_total%
+        // %picore_device_mobile_online%, %picore_device_mobile_total%
+        if (params.regionMatches(true, 0, "device_", 0, 7)) {
+            var dp = plugin.getDevicePrompt();
+            if (dp == null) return "0";
+            String key = params.substring(7).trim().toLowerCase(Locale.ROOT);
+            String varName = dp.variableName();
+            String pcVal = plugin.getConfig().getString("device-prompt.pc-value", "pc");
+            String mobVal = plugin.getConfig().getString("device-prompt.mobile-value", "mobile");
+            return switch (key) {
+                case "pc_total" -> String.valueOf(manager.getPlayersWithValue(varName, pcVal).size());
+                case "mobile_total" -> String.valueOf(manager.getPlayersWithValue(varName, mobVal).size());
+                case "pc_online" -> {
+                    int n = 0;
+                    for (org.bukkit.entity.Player p : org.bukkit.Bukkit.getOnlinePlayers()) {
+                        if (pcVal.equalsIgnoreCase(manager.getPlayerValue(p.getUniqueId(), varName))) n++;
+                    }
+                    yield String.valueOf(n);
+                }
+                case "mobile_online" -> {
+                    int n = 0;
+                    for (org.bukkit.entity.Player p : org.bukkit.Bukkit.getOnlinePlayers()) {
+                        if (mobVal.equalsIgnoreCase(manager.getPlayerValue(p.getUniqueId(), varName))) n++;
+                    }
+                    yield String.valueOf(n);
+                }
+                default -> null;
+            };
+        }
+
         // Static Global: %picore_s_<name>%
         if (params.regionMatches(true, 0, "s_", 0, 2)) {
             String name = params.substring(2).trim().toLowerCase(Locale.ROOT);
