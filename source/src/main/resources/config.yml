@@ -134,3 +134,14 @@ cinematic:
     # true = the lens art is part of the server's own pack: PiCore writes it to plugins/PiCore/cinema/lens-pack/ for
     # ItemsAdder's merge_other_plugins_resourcepacks_folders (then /iazip) and never sends a second pack.
     in-server-pack: false
+
+# Packet-level Java device selector (PC vs Mobile / Pojav / Mojo).
+# Disabled by default; toggle live via `/picore device toggle` or open manually via `/picore device open <player>`.
+device-prompt:
+  enabled: false
+  prompt-on-join: true
+  join-delay-ticks: 20
+  # PrimalVar player variable name written on confirm (exposed as %picore_p_<variable>%).
+  variable: "device"
+  pc-value: "pc"
+  mobile-value: "mobile"

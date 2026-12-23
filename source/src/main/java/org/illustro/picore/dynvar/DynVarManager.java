@@ -466,6 +466,18 @@ public class DynVarManager {
         savePlayerDataAsync();
     }
 
+    /** Returns every player UUID whose stored value for {@code name} matches {@code expected} (case-insensitive). */
+    public List<UUID> getPlayersWithValue(String name, String expected) {
+        if (name == null || expected == null) return List.of();
+        String key = normalizeKey(name);
+        List<UUID> out = new ArrayList<>();
+        for (Map.Entry<UUID, Map<String, String>> e : playerVars.entrySet()) {
+            String val = e.getValue().get(key);
+            if (val != null && val.equalsIgnoreCase(expected)) out.add(e.getKey());
+        }
+        return out;
+    }
+
     public boolean mathPlayerValue(UUID uuid, String name, String op, double operand, Double min, Double max) {
         if (uuid == null || name == null || op == null) return false;
         String currentStr = getPlayerValue(uuid, name);

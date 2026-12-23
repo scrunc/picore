@@ -45,6 +45,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
     private volatile org.illustro.picore.skills.PiSkillsService skills;   // built on first getSkills() (ADR 0121)
     private volatile org.illustro.picore.mob.PiMobService mobs;           // built on first getMobs() (ADR 0140)
     private org.illustro.picore.world.PiWorlds worlds;                    // shared world + instance-slot management (ADR 0140)
+    private org.illustro.picore.device.DevicePromptService devicePrompt;  // packet-level Java PC/Mobile selector (disabled by default)
 
     public static PiCore getInstance() {
         return instance;
@@ -137,6 +138,9 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
     /** Managed arena / instance worlds and their slot grids (ADR 0140). Never null while PiCore is enabled. */
     public org.illustro.picore.world.PiWorlds getWorlds() { return worlds; }
 
+    /** Packet-level Java device selector (PC vs Mobile), disabled by default in config.yml. */
+    public org.illustro.picore.device.DevicePromptService getDevicePrompt() { return devicePrompt; }
+
     /** Shared ffmpeg/yt-dlp locator, or null when {@code modules.audio} is off. */
     public org.illustro.picore.audio.MediaTools getMediaTools() {
         return audio == null ? null : audio.media();
@@ -212,6 +216,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
         this.entrances = new org.illustro.picore.entrance.PiEntrances(this);
         this.warps = new org.illustro.picore.entrance.PiWarps(this);
         this.effectsMenu = new org.illustro.picore.entrance.PiEffectsMenu(this, this.entrances);
+        this.devicePrompt = new org.illustro.picore.device.DevicePromptService(this, this.dynVarManager);
         if (getCommand("effects") != null) {
             getCommand("effects").setExecutor(this.effectsMenu);
             getCommand("effects").setTabCompleter(this.effectsMenu);
@@ -288,6 +293,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
             cinematic = null;
         }
         if (effectsMenu != null) { effectsMenu.shutdown(); effectsMenu = null; }
+        if (devicePrompt != null) { devicePrompt.shutdown(); devicePrompt = null; }
         if (entrances != null) { entrances.shutdown(); entrances = null; }
         if (warps != null) { warps.shutdown(); warps = null; }
         getLogger().info("PiCore disabled.");
@@ -303,6 +309,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
 
         String sub = args[0].toLowerCase();
         if ((sub.equals("cinema") || sub.equals("cine")) && cinemas != null) return cinemas.command(sender, args);
+        if (sub.equals("device") && devicePrompt != null) return devicePrompt.command(sender, args);
         switch (sub) {
             case "gui":
             case "menu":
@@ -357,13 +364,14 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
                 if (models != null) models.reloadSettings();
                 if (music != null) music.reload();
                 if (packs != null) packs.reload();
+                if (devicePrompt != null) devicePrompt.reload();
                 int morphCount = morph != null ? morph.styleCount() : 0;
                 int entranceCount = entrances != null ? entrances.reload() : 0;
                 sender.sendMessage(ChatColor.GREEN + "Reloaded PiCore config, " + morphCount + " morphs, and " + entranceCount + " entrances.");
                 return true;
 
             default:
-                sender.sendMessage(ChatColor.RED + "Unknown argument. Usage: /picore [status | gui | settings | packs | skills | cinema | check | update | reload]");
+                sender.sendMessage(ChatColor.RED + "Unknown argument. Usage: /picore [status | gui | settings | packs | skills | cinema | device | check | update | reload]");
                 return true;
         }
     }
@@ -425,7 +433,7 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            List<String> subs = List.of("status", "gui", "settings", "check", "update", "reload", "cinema", "packs", "skills");
+            List<String> subs = List.of("status", "gui", "settings", "check", "update", "reload", "cinema", "packs", "skills", "device");
             String prefix = args[0].toLowerCase();
             List<String> matched = new ArrayList<>();
             for (String s : subs) {
@@ -449,6 +457,12 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
             String last = args[args.length - 1].toLowerCase();
             List<String> out = new ArrayList<>();
             for (String s : cinemas.complete(args)) if (s.toLowerCase().startsWith(last)) out.add(s);
+            return out;
+        }
+        if (args.length >= 2 && args[0].equalsIgnoreCase("device") && devicePrompt != null) {
+            String last = args[args.length - 1].toLowerCase();
+            List<String> out = new ArrayList<>();
+            for (String s : devicePrompt.complete(args)) if (s.toLowerCase().startsWith(last)) out.add(s);
             return out;
         }
         return Collections.emptyList();
