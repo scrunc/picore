@@ -33,7 +33,10 @@ public final class Heads {
                 Matcher m = URL_IN_JSON.matcher(json);
                 if (m.find()) applyUrl(meta, m.group(1));
             } else {
-                meta.setOwningPlayer(Bukkit.getOfflinePlayer(value));
+                org.bukkit.entity.Player online = Bukkit.getPlayerExact(value);
+                if (online != null) {
+                    org.illustro.picore.menu.PiSkull.apply(meta, online.getUniqueId(), online.getName());
+                }
             }
         } catch (Exception ignored) {
         }

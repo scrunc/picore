@@ -40,4 +40,12 @@ public final class PiMorphService implements PiMorph {
         MorphEffect eff = registry.effect(spec.styleId);
         return new ArenaMorph(owner, target, compare, seconds, spec, settings, eff, ownerKeyId);
     }
+
+    @Override
+    public ArenaMorph morph(Plugin owner, MorphGrid target, MorphGrid compare, int seconds,
+                             MorphSpec spec, MorphSettings settings, String ownerKeyId,
+                             List<double[]> focalPoints, double focalJitter) {
+        MorphEffect eff = registry.effect(spec.styleId);
+        return new ArenaMorph(owner, target, compare, seconds, spec, settings, eff, ownerKeyId, focalPoints, focalJitter);
+    }
 }

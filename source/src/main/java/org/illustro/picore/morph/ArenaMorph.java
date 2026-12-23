@@ -102,6 +102,20 @@ public final class ArenaMorph {
     // ordered-reveal state (SWEEP / SPREAD / RIFT)
     private int[] order;                  // diff cells sorted by the style's reveal score
     private int pointer = 0;
+    private List<Wave> waves;             // optional tick-gated per-team/floor/neutral waves (rain/spread focals)
+
+    private static final class Wave {
+        final int startTick;
+        final int end;
+        final int rate;
+        int ptr;
+        Wave(int startTick, int ptr, int end, int rate) {
+            this.startTick = startTick;
+            this.ptr = ptr;
+            this.end = end;
+            this.rate = rate;
+        }
+    }
 
     // METEOR state
     private List<Impact> impacts;
@@ -138,6 +152,8 @@ public final class ArenaMorph {
     private final List<RevealingDisplay> livingDisplays = new ArrayList<>();   // in-flight spin+pop animations
     private final List<Display> spawnedDisplays = new ArrayList<>();           // everything we've placed (cleanup)
     private final String ownerKeyId;                                 // owner PDC tag name, namespaced in start()
+    private final double[][] focalPoints;                            // optional world-space [x, z] origins (e.g. team spawns)
+    private final double focalJitter;                                // organic rain jitter added to nearest-focal distance
     private NamespacedKey displayKey;                                // owner PDC tag, resolved in start()
     private double scoreMin = Double.NaN, scoreMax = Double.NaN;     // reveal-score range, for display sync
 
@@ -158,11 +174,38 @@ public final class ArenaMorph {
      */
     public ArenaMorph(Plugin plugin, MorphGrid target, MorphGrid compare, int seconds, MorphSpec spec,
                        MorphSettings settings, MorphEffect eff, String ownerKeyId) {
+        this(plugin, target, compare, seconds, spec, settings, eff, ownerKeyId, null, 0.0);
+    }
+
+    public ArenaMorph(Plugin plugin, MorphGrid target, MorphGrid compare, int seconds, MorphSpec spec,
+                       MorphSettings settings, MorphEffect eff, String ownerKeyId,
+                       List<double[]> focalPoints, double focalJitter) {
         this.plugin = plugin;
         this.target = target;
         this.spec = spec;
         this.settings = settings;
         this.ownerKeyId = ownerKeyId;
+        if (focalPoints != null && !focalPoints.isEmpty()) {
+            List<double[]> valid = new ArrayList<>(focalPoints.size());
+            for (double[] fp : focalPoints) {
+                if (fp != null && fp.length >= 2 && Double.isFinite(fp[0]) && Double.isFinite(fp[1])) {
+                    double bias = (fp.length >= 3 && Double.isFinite(fp[2])) ? fp[2] : 0.0;
+                    double radius = (fp.length >= 4 && Double.isFinite(fp[3]) && fp[3] > 0.0) ? fp[3] : 0.0;
+                    double floorY = (fp.length >= 5 && Double.isFinite(fp[4])) ? fp[4] : Double.NaN;
+                    double neutralSec = (fp.length >= 6 && Double.isFinite(fp[5]) && fp[5] >= 0.0) ? fp[5] : Double.NaN;
+                    double roofDelaySec = (fp.length >= 7 && Double.isFinite(fp[6]) && fp[6] >= 0.0) ? fp[6] : 0.8;
+                    double floorWinSec = (fp.length >= 8 && Double.isFinite(fp[7]) && fp[7] > 0.0) ? fp[7] : 0.9;
+                    double islandWinSec = (fp.length >= 9 && Double.isFinite(fp[8]) && fp[8] > 0.0) ? fp[8] : 1.7;
+                    double restWinSec = (fp.length >= 10 && Double.isFinite(fp[9]) && fp[9] > 0.0) ? fp[9] : 6.0;
+                    valid.add(new double[]{fp[0], fp[1], bias, radius, floorY, neutralSec, roofDelaySec,
+                            floorWinSec, islandWinSec, restWinSec});
+                }
+            }
+            this.focalPoints = valid.toArray(new double[0][]);
+        } else {
+            this.focalPoints = new double[0][];
+        }
+        this.focalJitter = Math.max(0.0, focalJitter);
         // NB: no Bukkit API here — this whole ctor (diff + noise + sort) runs OFF the main thread. World is resolved in start().
         this.minX = target.minX();
         this.minY = target.minY();
@@ -238,7 +281,53 @@ public final class ArenaMorph {
 
     // --- ordered-reveal setup (SWEEP geometric / SPREAD organic / RIFT organic seam) ---
 
+    private boolean usesGatedWaves() {
+        if (focalPoints.length == 0 || spec.styleId == null) return false;
+        String sid = spec.styleId.toLowerCase(java.util.Locale.ROOT);
+        if (!"rain".equals(sid) && !"spread".equals(sid)) return false;
+        for (double[] fp : focalPoints) {
+            if (fp.length >= 6 && Double.isFinite(fp[5])) return true;
+        }
+        return false;
+    }
+
     private void buildOrderedReveal(int[] changed) {
+        if (usesGatedWaves()) {
+            boolean rainStyle = "rain".equals(spec.styleId.toLowerCase(java.util.Locale.ROOT));
+            java.util.TreeMap<Integer, ArrayList<Long>> buckets = new java.util.TreeMap<>();
+            for (int i : changed) {
+                int z = i % sizeZ, y = (i / sizeZ) % sizeY, x = (i / sizeZ) / sizeY;
+                double wx = minX + x + 0.5, wy = minY + y + 0.5, wz = minZ + z + 0.5;
+                long info = focalWaveInfo(wx, wy, wz, x, y, z, rainStyle);
+                int gTick = (int) (info >>> 32);
+                int localScore = (int) info;
+                buckets.computeIfAbsent(gTick, k -> new ArrayList<>())
+                        .add((((long) localScore & 0xFFFFFFFFL) << 32) | (i & 0xFFFFFFFFL));
+            }
+            this.order = new int[changed.length];
+            this.waves = new ArrayList<>(buckets.size());
+            int cursor = 0;
+            int maxGate = buckets.isEmpty() ? 0 : buckets.lastKey();
+            int numBuckets = buckets.size();
+            double[] f0 = focalPoints[0];
+            int floorWin = Math.max(4, (int) Math.round((f0.length >= 8 ? f0[7] : 0.9) * 20.0));
+            int islandWin = Math.max(6, (int) Math.round((f0.length >= 9 ? f0[8] : 1.7) * 20.0));
+            int restWin = Math.max(10, (int) Math.round((f0.length >= 10 ? f0[9] : 6.0) * 20.0));
+            for (Map.Entry<Integer, ArrayList<Long>> entry : buckets.entrySet()) {
+                int gTick = entry.getKey();
+                ArrayList<Long> list = entry.getValue();
+                long[] arr = new long[list.size()];
+                for (int k = 0; k < arr.length; k++) arr[k] = list.get(k);
+                Arrays.sort(arr);
+                int start = cursor;
+                for (long v : arr) order[cursor++] = (int) (v & 0xFFFFFFFFL);
+                int count = cursor - start;
+                int window = gTick == 0 ? floorWin : (numBuckets >= 3 && gTick == maxGate ? restWin : islandWin);
+                int rate = Math.max(1, (int) Math.ceil((double) count / window));
+                waves.add(new Wave(gTick, start, cursor, rate));
+            }
+            return;
+        }
         long[] keyed = new long[changed.length];
         for (int k = 0; k < changed.length; k++) {
             int i = changed[k];
@@ -248,6 +337,60 @@ public final class ArenaMorph {
         Arrays.sort(keyed);                                                  // ascending score = revealed first
         this.order = new int[keyed.length];
         for (int k = 0; k < keyed.length; k++) order[k] = (int) (keyed[k] & 0xFFFFFFFFL);
+    }
+
+    /** Returns packed (gateTick << 32) | (scaledLocalScore & 0xFFFFFFFFL) for tick-gated intro morph waves. */
+    private long focalWaveInfo(double wx, double wy, double wz, int x, int y, int z, boolean rainStyle) {
+        double bestSq = Double.POSITIVE_INFINITY;
+        double bestBias = 0.0;
+        double bestRadius = 0.0;
+        double bestFloorY = Double.NaN;
+        double neutralSec = Double.NaN;
+        double roofDelaySec = 0.8;
+        double maxTeamBias = 0.0;
+        for (double[] fp : focalPoints) {
+            double dx = wx - fp[0], dz = wz - fp[1];
+            double dSq = dx * dx + dz * dz;
+            double b = fp.length >= 3 ? fp[2] : 0.0;
+            double rLim = fp.length >= 4 ? fp[3] : 0.0;
+            double fY = fp.length >= 5 ? fp[4] : Double.NaN;
+            double nSec = fp.length >= 6 ? fp[5] : Double.NaN;
+            double rDel = fp.length >= 7 ? fp[6] : 0.8;
+            if (b < 90.0 && b > maxTeamBias) maxTeamBias = b;
+            if (Double.isFinite(nSec) && (!Double.isFinite(neutralSec) || nSec < neutralSec)) neutralSec = nSec;
+            if (dSq < bestSq) {
+                bestSq = dSq;
+                bestBias = b;
+                bestRadius = rLim;
+                bestFloorY = fY;
+                roofDelaySec = rDel;
+            }
+        }
+        double dist = Math.sqrt(bestSq);
+        double phase = rainPhase(x, z) * focalJitter;
+        double fall = rainStyle ? (sizeY - 1 - y) * 0.8 * Math.max(0.2, spec.rainFallWeight) : 0.0;
+        int gateTick;
+        double localScore;
+        if (Double.isFinite(bestFloorY) && dist <= 7.0 + (rainPhase(x, z) - 0.5) * 2.5 && wy <= bestFloorY + 0.5) {
+            // Wave 0: spawn stage floors FIRST (immediately at tick 0)!
+            gateTick = 0;
+            localScore = dist * 2.0 + fall + phase * 0.5;
+        } else if (bestRadius > 0.0 && dist > bestRadius + (rainPhase(x, z) - 0.5) * Math.max(4.0, focalJitter)) {
+            // Final wave: blend outward sweep + upward rise so floor, walls, and upper structures build together smoothly.
+            double nStart = Double.isFinite(neutralSec) ? neutralSec : (maxTeamBias + 2.0);
+            gateTick = Math.max(0, (int) Math.round(nStart * 20.0));
+            localScore = (y * 0.65) + Math.hypot(wx - aCenterX, wz - aCenterZ) * 2.2 + phase;
+        } else if (Double.isFinite(bestFloorY) && dist <= 11.5 && wy > bestFloorY + 0.5) {
+            // Spawn house walls/roof wait until team entrance plays unobstructed on the open stage!
+            gateTick = Math.max(0, (int) Math.round((bestBias + roofDelaySec) * 20.0));
+            localScore = dist * 2.5 + fall + phase;
+        } else {
+            // Team island outer terrain/decor begins EXACTLY when camera arrives at that team!
+            gateTick = Math.max(0, (int) Math.round(bestBias * 20.0));
+            localScore = dist * 2.5 + fall + phase;
+        }
+        int scaled = Math.max(0, (int) Math.round((localScore + 10_000.0) * 16.0));
+        return (((long) gateTick) << 32) | (scaled & 0xFFFFFFFFL);
     }
 
     // --- display-entity reveal setup (off-thread: pure math over the captured display positions) ---
@@ -311,11 +454,57 @@ public final class ArenaMorph {
         return revealScoreXYZ(x, y, z);
     }
 
+    private double focalScore(double wx, double wy, double wz, int x, int y, int z, boolean rainStyle) {
+        double bestSq = Double.POSITIVE_INFINITY;
+        double bestBias = 0.0;
+        double bestRadius = 0.0;
+        double bestFloorY = Double.NaN;
+        double maxTeamBias = 0.0;
+        for (double[] fp : focalPoints) {
+            double dx = wx - fp[0], dz = wz - fp[1];
+            double dSq = dx * dx + dz * dz;
+            double b = fp.length >= 3 ? fp[2] : 0.0;
+            double rLim = fp.length >= 4 ? fp[3] : 0.0;
+            double fY = fp.length >= 5 ? fp[4] : Double.NaN;
+            if (b < 90.0 && b > maxTeamBias) maxTeamBias = b;
+            if (dSq < bestSq) {
+                bestSq = dSq;
+                bestBias = b;
+                bestRadius = rLim;
+                bestFloorY = fY;
+            }
+        }
+        double dist = Math.sqrt(bestSq);
+        double phase = rainPhase(x, z) * focalJitter;
+        // Preserve rain's top→bottom falling look when using rain style.
+        double fall = rainStyle ? (sizeY - 1 - y) * 0.8 * Math.max(0.2, spec.rainFallWeight) : 0.0;
+        // Wave 0: spawn stage floors FIRST (solid disc beneath players & bots, NO walls/roof yet!).
+        if (Double.isFinite(bestFloorY) && dist <= 7.0 + (rainPhase(x, z) - 0.5) * 2.5 && wy <= bestFloorY + 0.5) {
+            return -5000.0 + dist * 2.0 + fall + phase * 0.5;
+        }
+        // Organic island boundary cutoff so neutral mid/diamond islands never split along a straight Voronoi line.
+        double warp = (rainPhase(x, z) - 0.5) * Math.max(4.0, focalJitter);
+        if (bestRadius > 0.0 && dist > bestRadius + warp) {
+            double centerDist = Math.hypot(wx - aCenterX, wz - aCenterZ);
+            return Math.min(maxTeamBias + 2.0, 120.0) * 1000.0 + centerDist * 2.0 + fall + phase;
+        }
+        // Delay walls/roof right over the spawn slightly so dramatic entrances play unobstructed before the base encloses them!
+        double structureDelay = (Double.isFinite(bestFloorY) && dist <= 12.0 && wy > bestFloorY + 0.5) ? 0.65 : 0.0;
+        return Math.min(bestBias + structureDelay, 120.0) * 1000.0 + dist * 2.5 + fall + phase;
+    }
+
     /** Reveal score at footprint-local coordinates — shared by the block sweep (via {@link #revealScore})
      *  and by display entities so they spawn exactly as the block front passes their column. */
     private double revealScoreXYZ(int x, int y, int z) {
-        double dx = (minX + x + 0.5) - aCenterX, dz = (minZ + z + 0.5) - aCenterZ;
+        double wx = minX + x + 0.5, wy = minY + y + 0.5, wz = minZ + z + 0.5;
+        double dx = wx - aCenterX, dz = wz - aCenterZ;
         double r = Math.sqrt(dx * dx + dz * dz);
+        if (focalPoints.length > 0 && spec.styleId != null) {
+            String sid = spec.styleId.toLowerCase(java.util.Locale.ROOT);
+            if ("rain".equals(sid) || "spread".equals(sid)) {
+                return focalScore(wx, wy, wz, x, y, z, "rain".equals(sid));
+            }
+        }
         if (spec.isRise())                            // bottom→top: each layer reveals before the next (centre-out within)
             return y * spec.riseLayerWeight + r;
         if (formula != null) {                       // data-defined style (morphs/*.yml score formula)
@@ -1036,7 +1225,8 @@ public final class ArenaMorph {
         tickHazard();
         tickTheme();
 
-        boolean blocksDone = (meteor || rising) ? allImpactsDone() : pointer >= order.length;
+        boolean blocksDone = (meteor || rising) ? allImpactsDone()
+                : (waves != null ? allWavesDone() : pointer >= order.length);
         boolean displaysDone = !spec.displayEnabled
                 || (displayPtr >= displayQueue.length && livingDisplays.isEmpty());
         // Producers are done but cells still wait AND the drain made no progress → those are genuinely
@@ -1072,7 +1262,25 @@ public final class ArenaMorph {
     /** Reveal the pre-sorted diff at a steady rate so the front advances over {@code durationTicks}. The
      *  order is what carries the shape (geometric for SWEEP, organic/rift otherwise); a steady rate keeps
      *  the noise-perturbed boundary reading as a creeping, blobby front rather than a snapping radius. */
+    private boolean allWavesDone() {
+        for (Wave w : waves) if (w.ptr < w.end) return false;
+        return true;
+    }
+
     private int runOrdered(int budget) {
+        if (waves != null) {
+            for (Wave w : waves) {
+                if (w.ptr >= w.end || elapsed < w.startTick) continue;
+                int placed = 0;
+                while (w.ptr < w.end && placed < w.rate && budget > 0) {
+                    placeCell(order[w.ptr++]);
+                    placed++;
+                    budget--;
+                }
+                if (budget <= 0) break;
+            }
+            return budget;
+        }
         int perTick = Math.max(1, (int) Math.ceil((double) totalCells / durationTicks * rateMultiplier()));
         int placed = 0;
         while (pointer < order.length && placed < perTick && budget > 0) {
@@ -1626,6 +1834,12 @@ public final class ArenaMorph {
         BoundingBox box = new BoundingBox(minX, minY, minZ, minX + sizeX, minY + sizeY, minZ + sizeZ);
         for (Entity e : world.getNearbyEntities(box)) {
             if (!(e instanceof Display d)) continue;
+            // Never remove PiCinematic camera or callout/highlight displays during a morph.
+            boolean cinematic = false;
+            for (NamespacedKey k : d.getPersistentDataContainer().getKeys()) {
+                if ("cinematic_display".equals(k.getKey())) { cinematic = true; break; }
+            }
+            if (cinematic) continue;
             boolean owned = d.getPersistentDataContainer().has(displayKey, PersistentDataType.BYTE);
             if (!owned && !spec.displayReplaceAll) continue;   // owned-only mode leaves foreign displays be
             if (spec.displayShrinkOutOld) {

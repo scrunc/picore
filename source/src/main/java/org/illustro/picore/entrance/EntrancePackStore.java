@@ -38,7 +38,8 @@ final class EntrancePackStore {
         loadDirectory(dir, definitions);
         loadDirectory(new File(dir, "packs"), definitions);
         List<EntranceDefinition> out = new ArrayList<>(definitions.values());
-        out.sort(Comparator.comparingInt((EntranceDefinition d) -> d.order).thenComparing(d -> d.id));
+        out.sort(Comparator.comparingInt((EntranceDefinition d) -> d.order)
+                .thenComparing(d -> d.id, Comparator.naturalOrder()));
         return out;
     }
 

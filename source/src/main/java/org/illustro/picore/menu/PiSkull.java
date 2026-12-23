@@ -33,23 +33,51 @@ public final class PiSkull {
 
     private PiSkull() { }
 
-    /**
-     * Resolves or caches a Paper PlayerProfile without blocking network I/O.
-     */
-    public static PlayerProfile getOrCreateProfile(UUID uuid, String playerName) {
-        if (uuid == null) return null;
-        return PROFILE_CACHE.computeIfAbsent(uuid, id -> {
-            try {
-                return Bukkit.createProfile(id, playerName);
-            } catch (Throwable t) {
-                return null;
+    /** True only when {@code profile} already carries a skin texture (no Mojang HTTP fetch needed). */
+    public static boolean hasTextures(PlayerProfile profile) {
+        if (profile == null) return false;
+        try {
+            return profile.hasTextures();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Caches a live player's profile if it already has textures (keeps SkinsRestorer/Floodgate skins). */
+    public static void cacheProfile(org.bukkit.entity.Player player) {
+        if (player == null) return;
+        try {
+            PlayerProfile profile = player.getPlayerProfile();
+            if (hasTextures(profile)) {
+                PROFILE_CACHE.put(player.getUniqueId(), profile);
             }
-        });
+        } catch (Throwable ignored) { }
     }
 
     /**
-     * Applies skin textures to a SkullMeta safely.
-     * Prefers Paper's non-blocking PlayerProfile API, with graceful fallback to OfflinePlayer.
+     * Returns a cached textured Paper PlayerProfile without triggering Mojang HTTP requests.
+     * Never synthesizes an untextured profile for offline-mode UUIDs.
+     */
+    public static PlayerProfile getOrCreateProfile(UUID uuid, String playerName) {
+        if (uuid == null) return null;
+        PlayerProfile cached = PROFILE_CACHE.get(uuid);
+        if (hasTextures(cached)) return cached;
+        org.bukkit.entity.Player online = Bukkit.getPlayer(uuid);
+        if (online != null) {
+            try {
+                PlayerProfile live = online.getPlayerProfile();
+                if (hasTextures(live)) {
+                    PROFILE_CACHE.put(uuid, live);
+                    return live;
+                }
+            } catch (Throwable ignored) { }
+        }
+        return null;
+    }
+
+    /**
+     * Applies skin textures to a SkullMeta safely without Mojang HTTP requests.
+     * Skips untextured/offline-mode profiles instead of calling {@code setOwningPlayer}.
      */
     public static void apply(SkullMeta meta, UUID uuid, String playerName) {
         if (meta == null || uuid == null) return;
@@ -57,14 +85,8 @@ public final class PiSkull {
             PlayerProfile profile = getOrCreateProfile(uuid, playerName);
             if (profile != null) {
                 meta.setPlayerProfile(profile);
-                return;
             }
         } catch (Throwable ignored) { }
-
-        try {
-            OfflinePlayer op = Bukkit.getOfflinePlayer(uuid);
-            meta.setOwningPlayer(op);
-        } catch (Exception ignored) { }
     }
 
     /**
@@ -174,7 +196,10 @@ public final class PiSkull {
                     applyTextureUrl(meta, m.group(1));
                 }
             } else {
-                meta.setOwningPlayer(Bukkit.getOfflinePlayer(textureValue));
+                org.bukkit.entity.Player online = Bukkit.getPlayerExact(textureValue);
+                if (online != null) {
+                    apply(meta, online.getUniqueId(), online.getName());
+                }
             }
         } catch (Exception ignored) { }
 

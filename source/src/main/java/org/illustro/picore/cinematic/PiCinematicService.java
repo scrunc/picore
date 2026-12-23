@@ -37,14 +37,18 @@ import java.util.UUID;
 /** PiCore's {@link PiCinematic}: spectator-locked camera entity + body doubles + timeline effects. */
 public final class PiCinematicService implements PiCinematic, Listener {
 
+    public static final String CINEMATIC_DISPLAY_KEY = "cinematic_display";
+
     private final Plugin plugin;
     private final NamespacedKey doubleTag;
+    private final NamespacedKey displayTag;
     private final Map<UUID, Playback> active = new HashMap<>();
     private final List<Playback> running = new ArrayList<>();
 
     public PiCinematicService(Plugin plugin) {
         this.plugin = plugin;
         this.doubleTag = new NamespacedKey(plugin, "cinematic_double");
+        this.displayTag = new NamespacedKey(plugin, CINEMATIC_DISPLAY_KEY);
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         plugin.getServer().getServicesManager().register(PiCinematic.class, this, plugin, ServicePriority.Normal);
         exportLensFolder();
@@ -458,19 +462,25 @@ public final class PiCinematicService implements PiCinematic, Listener {
             ticketWorld = shot.start().getWorld();
             if (ticketWorld == null || !plugin.getConfig().getBoolean("cinematic.preload-chunks", true)) return;
             List<Location> poses = shot.staticPoses();
-            for (int i = 0; i < poses.size(); i++) {
+            final int cap = 256;
+            for (int i = 0; i < poses.size() && tickets.size() < cap; i++) {
                 Location a = poses.get(i), b = i + 1 < poses.size() ? poses.get(i + 1) : a;
+                // 3x3 ring around each keyframe pose
+                int acx = a.getBlockX() >> 4, acz = a.getBlockZ() >> 4;
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dz = -1; dz <= 1; dz++) {
+                        long key = (((long) (acx + dx)) << 32) ^ ((acz + dz) & 0xffffffffL);
+                        if (tickets.size() < cap && tickets.add(key)) ticketWorld.addPluginChunkTicket(acx + dx, acz + dz, plugin);
+                    }
                 if (b.getWorld() != ticketWorld) continue;
                 double d = a.distance(b);
-                int steps = Math.max(1, (int) Math.ceil(d / 8));
-                for (int st = 0; st <= steps; st++) {
+                int steps = Math.max(1, (int) Math.ceil(d / 16.0));
+                for (int st = 1; st < steps && tickets.size() < cap; st++) {
                     double f = st / (double) steps;
-                    int cx = (int) Math.floor(a.getX() + (b.getX() - a.getX()) * f) >> 4, cz = (int) Math.floor(a.getZ() + (b.getZ() - a.getZ()) * f) >> 4;
-                    for (int dx = -1; dx <= 1; dx++)
-                        for (int dz = -1; dz <= 1; dz++) {
-                            long key = (((long) (cx + dx)) << 32) ^ ((cz + dz) & 0xffffffffL);
-                            if (tickets.size() < 900 && tickets.add(key)) ticketWorld.addPluginChunkTicket(cx + dx, cz + dz, plugin);
-                        }
+                    int cx = (int) Math.floor(a.getX() + (b.getX() - a.getX()) * f) >> 4;
+                    int cz = (int) Math.floor(a.getZ() + (b.getZ() - a.getZ()) * f) >> 4;
+                    long key = (((long) cx) << 32) ^ (cz & 0xffffffffL);
+                    if (tickets.size() < cap && tickets.add(key)) ticketWorld.addPluginChunkTicket(cx, cz, plugin);
                 }
             }
         }
@@ -486,6 +496,7 @@ public final class PiCinematicService implements PiCinematic, Listener {
             Location start = shot.start();
             camera = start.getWorld().spawn(start, BlockDisplay.class, d -> {
                 d.setPersistent(false);
+                d.getPersistentDataContainer().set(displayTag, PersistentDataType.BYTE, (byte) 1);
                 d.setTeleportDuration(4);                   // client glides each per-tick move over 4 ticks: soaks up ping jitter
                 d.setViewRange(0.1f);
             });
@@ -532,7 +543,12 @@ public final class PiCinematicService implements PiCinematic, Listener {
 
         private void step() {
             if (!running) return;
-            if (saved.isEmpty() || !camera.isValid()) { stop(); return; }
+            if (saved.isEmpty()) { stop(); return; }
+            if (camera == null || !camera.isValid()) {
+                plugin.getLogger().warning("[PiCinematic] Camera entity invalidated at tick " + tick + " — stopping playback.");
+                stop();
+                return;
+            }
             age++;
             List<Player> vs = new ArrayList<>(viewers());
             for (Player p : vs) attach(p);
@@ -803,6 +819,7 @@ public final class PiCinematicService implements PiCinematic, Listener {
             Location above = m.getLocation().add(0, 2.3, 0);
             var td = above.getWorld().spawn(above, org.bukkit.entity.TextDisplay.class, d -> {
                 d.setPersistent(false);
+                d.getPersistentDataContainer().set(displayTag, PersistentDataType.BYTE, (byte) 1);
                 d.text(net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacyAmpersand().deserialize(l.text()));
                 d.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
                 d.setBackgroundColor(org.bukkit.Color.fromARGB(150, 0, 0, 0));
@@ -890,6 +907,7 @@ public final class PiCinematicService implements PiCinematic, Listener {
             List<Player> vs = new ArrayList<>(viewers());
             var td = at.getWorld().spawn(at, org.bukkit.entity.TextDisplay.class, d -> {
                 d.setPersistent(false);
+                d.getPersistentDataContainer().set(displayTag, PersistentDataType.BYTE, (byte) 1);
                 d.text(CinematicEffect.personal(null, body));
                 d.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
                 d.setAlignment(org.bukkit.entity.TextDisplay.TextAlignment.CENTER);
@@ -916,6 +934,7 @@ public final class PiCinematicService implements PiCinematic, Listener {
             List<Player> vs = new ArrayList<>(viewers());
             var bd = at.getWorld().spawn(corner, org.bukkit.entity.BlockDisplay.class, d -> {
                 d.setPersistent(false);
+                d.getPersistentDataContainer().set(displayTag, PersistentDataType.BYTE, (byte) 1);
                 d.setBlock(b.getType().isAir() ? org.bukkit.Material.GLASS.createBlockData() : b.getBlockData());
                 d.setGlowing(true);
                 d.setGlowColorOverride(color == null ? org.bukkit.Color.YELLOW : color);

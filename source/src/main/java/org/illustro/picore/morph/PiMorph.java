@@ -50,4 +50,14 @@ public interface PiMorph {
      */
     ArenaMorph morph(Plugin owner, MorphGrid target, MorphGrid compare, int seconds,
                       MorphSpec spec, MorphSettings settings, String ownerKeyId);
+
+    /**
+     * Like {@link #morph}, with optional world-space {@code (x, z)} focal points (e.g. team spawns).
+     * When non-empty, {@code rain} and {@code spread} morphs radiate outward from the nearest focal point.
+     */
+    default ArenaMorph morph(Plugin owner, MorphGrid target, MorphGrid compare, int seconds,
+                              MorphSpec spec, MorphSettings settings, String ownerKeyId,
+                              List<double[]> focalPoints, double focalJitter) {
+        return morph(owner, target, compare, seconds, spec, settings, ownerKeyId);
+    }
 }
