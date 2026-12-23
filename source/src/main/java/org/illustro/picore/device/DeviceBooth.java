@@ -140,7 +140,7 @@ final class DeviceBooth {
         int bz = (int) Math.floor(anchor.getZ());
         BlockData air = Material.AIR.createBlockData();
 
-        // Clear all non-air blocks inside the booth volume (except the block directly under the player's feet)
+        // Clear all non-air blocks inside the booth volume
         for (int x = bx - 4; x <= bx + 4; x++) {
             for (int y = by; y <= by + 4; y++) {
                 for (int z = bz - 3; z <= bz + 4; z++) {
@@ -152,6 +152,14 @@ final class DeviceBooth {
                     }
                 }
             }
+        }
+        // Client-side invisible light blocks (level 15) so the player model & map screen are cleanly lit
+        BlockData light15 = Material.LIGHT.createBlockData("[level=15]");
+        int[][] lightSpots = { {bx, by + 2, bz}, {bx, by + 2, bz + 2}, {bx - 2, by + 3, bz + 1}, {bx + 2, by + 3, bz + 1} };
+        for (int[] s : lightSpots) {
+            Location loc = new Location(w, s[0], s[1], s[2]);
+            if (!maskedBlocks.contains(loc)) maskedBlocks.add(loc);
+            viewer.sendBlockChange(loc, light15);
         }
         viewer.setPlayerWeather(WeatherType.CLEAR);
         viewer.setPlayerTime(18000L, false);
@@ -276,20 +284,27 @@ final class DeviceBooth {
         double by = Math.floor(anchor.getY());
         double bz = Math.floor(anchor.getZ());
 
-        // Enclosed studio room shell with slight offsets so no faces are coplanar with real blocks or each other
-        spawnBlockDisplay(bx - 3.5, by - 0.48, bz - 3.0, 8.0f, 0.5f, 7.5f, Material.POLISHED_DEEPSLATE);    // floor (top at by+0.02, clears real ground)
-        spawnBlockDisplay(bx - 3.5, by + 4.22, bz - 3.0, 8.0f, 0.5f, 7.5f, Material.BLACK_CONCRETE);        // ceiling
-        spawnBlockDisplay(bx - 3.52, by - 0.52, bz + 4.02, 8.04f, 5.26f, 0.5f, Material.BLACK_CONCRETE);    // front wall
-        spawnBlockDisplay(bx - 3.52, by - 0.52, bz - 3.02, 8.04f, 5.26f, 0.5f, Material.BLACK_CONCRETE);    // back wall
-        spawnBlockDisplay(bx - 3.54, by - 0.50, bz - 3.00, 0.5f, 5.22f, 7.5f, Material.DEEPSLATE_TILES);    // left wall
-        spawnBlockDisplay(bx + 4.04, by - 0.50, bz - 3.00, 0.5f, 5.22f, 7.5f, Material.DEEPSLATE_TILES);    // right wall
+        // Clean all-concrete enclosed studio room shell (non-coplanar offsets prevent z-fighting)
+        spawnBlockDisplay(bx - 3.50, by - 0.48, bz - 3.00, 8.00f, 0.50f, 7.50f, Material.GRAY_CONCRETE);      // floor (top at by+0.02)
+        spawnBlockDisplay(bx - 3.50, by + 4.22, bz - 3.00, 8.00f, 0.50f, 7.50f, Material.BLACK_CONCRETE);     // ceiling
+        spawnBlockDisplay(bx - 3.52, by - 0.52, bz + 4.02, 8.04f, 5.26f, 0.50f, Material.BLACK_CONCRETE);     // front wall
+        spawnBlockDisplay(bx - 3.52, by - 0.52, bz - 3.02, 8.04f, 5.26f, 0.50f, Material.BLACK_CONCRETE);     // back wall
+        spawnBlockDisplay(bx - 3.54, by - 0.50, bz - 3.00, 0.50f, 5.22f, 7.50f, Material.GRAY_CONCRETE);      // left wall
+        spawnBlockDisplay(bx + 4.04, by - 0.50, bz - 3.00, 0.50f, 5.22f, 7.50f, Material.GRAY_CONCRETE);      // right wall
 
-        // Machine console backing + bezel around the 4x2 map screen (non-overlapping bounds to prevent z-fighting)
+        // Studio lighting: overhead ceiling light bars + recessed side-wall light strips
+        spawnBlockDisplay(bx - 2.20, by + 4.14, bz - 1.50, 0.35f, 0.08f, 4.80f, Material.SEA_LANTERN);        // ceiling left light bar
+        spawnBlockDisplay(bx + 1.85, by + 4.14, bz - 1.50, 0.35f, 0.08f, 4.80f, Material.SEA_LANTERN);        // ceiling right light bar
+        spawnBlockDisplay(bx - 1.60, by + 4.14, bz + 2.50, 3.20f, 0.08f, 0.35f, Material.SEA_LANTERN);        // overhead machine key light
+        spawnBlockDisplay(bx - 3.02, by + 0.04, bz - 2.20, 0.08f, 0.14f, 5.80f, Material.LIGHT_BLUE_CONCRETE);// floor-left glow trim
+        spawnBlockDisplay(bx + 3.94, by + 0.04, bz - 2.20, 0.08f, 0.14f, 5.80f, Material.LIGHT_BLUE_CONCRETE);// floor-right glow trim
+
+        // All-concrete machine console backing + bezel around the 4x2 map screen
         spawnBlockDisplay(bx - 2.00, by + 1.00, bz + 3.02, 4.00f, 2.00f, 0.40f, Material.BLACK_CONCRETE);
-        spawnBlockDisplay(bx - 2.00, by + 0.02, bz + 2.86, 4.00f, 0.98f, 0.72f, Material.POLISHED_BLACKSTONE_BRICKS);
-        spawnBlockDisplay(bx - 2.00, by + 3.00, bz + 2.90, 4.00f, 0.35f, 0.65f, Material.POLISHED_BLACKSTONE_BRICKS);
-        spawnBlockDisplay(bx - 2.31, by + 0.02, bz + 2.88, 0.30f, 3.34f, 0.68f, Material.CYAN_TERRACOTTA);
-        spawnBlockDisplay(bx + 2.01, by + 0.02, bz + 2.88, 0.30f, 3.34f, 0.68f, Material.CYAN_TERRACOTTA);
+        spawnBlockDisplay(bx - 2.00, by + 0.02, bz + 2.86, 4.00f, 0.98f, 0.72f, Material.GRAY_CONCRETE);
+        spawnBlockDisplay(bx - 2.00, by + 3.00, bz + 2.90, 4.00f, 0.35f, 0.65f, Material.GRAY_CONCRETE);
+        spawnBlockDisplay(bx - 2.31, by + 0.02, bz + 2.88, 0.30f, 3.34f, 0.68f, Material.CYAN_CONCRETE);
+        spawnBlockDisplay(bx + 2.01, by + 0.02, bz + 2.88, 0.30f, 3.34f, 0.68f, Material.CYAN_CONCRETE);
 
         // Neon accent strips flanking the machine
         spawnBlockDisplay(bx - 2.44, by + 0.20, bz + 2.87, 0.12f, 3.00f, 0.12f, Material.SEA_LANTERN);
