@@ -196,7 +196,11 @@ public final class PiEntrances implements Listener {
 
         private void refreshAudience() {
             Set<UUID> current = new HashSet<>();
-            viewers = audience.get().stream().filter(viewer -> viewer.isOnline() && viewer.getWorld().equals(center.getWorld())).toList();
+            var dp = org.illustro.picore.PiCore.getInstance() != null ? org.illustro.picore.PiCore.getInstance().getDevicePrompt() : null;
+            viewers = audience.get().stream()
+                    .filter(viewer -> viewer.isOnline() && viewer.getWorld().equals(center.getWorld())
+                            && (dp == null || !dp.isLowSpec(viewer.getUniqueId())))
+                    .toList();
             for (Player viewer : viewers) {
                 current.add(viewer.getUniqueId());
                 if (shown.add(viewer.getUniqueId())) setVisibility(viewer, true);

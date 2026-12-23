@@ -157,6 +157,15 @@ public final class DevicePromptService implements Listener {
         return v != null && !v.isBlank() && !"none".equalsIgnoreCase(v);
     }
 
+    /** True when this player selected Mobile or Low-End PC (used to skip heavy PiEffects at viewer/packet level). */
+    public boolean isLowSpec(UUID id) {
+        if (id == null || dynVars == null) return false;
+        String dev = dynVars.getPlayerValue(id, variableName);
+        if (mobileValue.equalsIgnoreCase(dev)) return true;
+        String tier = dynVars.getPlayerValue(id, tierVariableName);
+        return pcLowValue.equalsIgnoreCase(tier) || mobileValue.equalsIgnoreCase(tier);
+    }
+
     /** Opens the isolated packet-level device selector booth for a Java player. Returns false if Bedrock or already open. */
     public boolean open(Player p) {
         if (p == null || !p.isOnline()) return false;
