@@ -67,8 +67,12 @@ public final class DevicePromptService implements Listener {
     private boolean promptOnJoin;
     private long joinDelayTicks;
     private String variableName;
+    private String tierVariableName;
     private String pcValue;
     private String mobileValue;
+    private String pcLowValue;
+    private String pcAverageValue;
+    private String pcHighValue;
 
     public DevicePromptService(PiCore plugin, DynVarManager dynVars) {
         this.plugin = plugin;
@@ -86,14 +90,25 @@ public final class DevicePromptService implements Listener {
         joinDelayTicks = Math.max(1L, cfg.getLong("device-prompt.join-delay-ticks", 20L));
         variableName = cfg.getString("device-prompt.variable", "device").trim().toLowerCase(Locale.ROOT);
         if (variableName.isEmpty()) variableName = "device";
+        tierVariableName = cfg.getString("device-prompt.tier-variable", "device_tier").trim().toLowerCase(Locale.ROOT);
+        if (tierVariableName.isEmpty()) tierVariableName = "device_tier";
         pcValue = cfg.getString("device-prompt.pc-value", "pc").trim();
         if (pcValue.isEmpty()) pcValue = "pc";
         mobileValue = cfg.getString("device-prompt.mobile-value", "mobile").trim();
         if (mobileValue.isEmpty()) mobileValue = "mobile";
+        pcLowValue = cfg.getString("device-prompt.pc-low-value", "low").trim();
+        if (pcLowValue.isEmpty()) pcLowValue = "low";
+        pcAverageValue = cfg.getString("device-prompt.pc-average-value", "average").trim();
+        if (pcAverageValue.isEmpty()) pcAverageValue = "average";
+        pcHighValue = cfg.getString("device-prompt.pc-high-value", "high").trim();
+        if (pcHighValue.isEmpty()) pcHighValue = "high";
 
-        // Register the player-scoped PrimalVar definition if not already defined
+        // Register the player-scoped PrimalVar definitions if not already defined
         if (dynVars != null && !dynVars.hasStatic(variableName)) {
             dynVars.createStatic(variableName, StaticVar.Scope.PLAYER, "none");
+        }
+        if (dynVars != null && !dynVars.hasStatic(tierVariableName)) {
+            dynVars.createStatic(tierVariableName, StaticVar.Scope.PLAYER, "none");
         }
     }
 
@@ -244,15 +259,24 @@ public final class DevicePromptService implements Listener {
         if (prev != null && now - prev < 200L) return;
 
         DeviceBooth.Stage before = booth.stage();
-        DeviceBooth.Choice confirmed = booth.handleClick();
+        DeviceBooth.Result confirmed = booth.handleClick();
         if (confirmed != null) {
-            String value = confirmed == DeviceBooth.Choice.PC ? pcValue : mobileValue;
-            if (dynVars != null) dynVars.setPlayerValue(id, variableName, value);
+            String platVal = confirmed.platform() == DeviceBooth.Platform.PC ? pcValue : mobileValue;
+            String tierVal = confirmed.platform() == DeviceBooth.Platform.MOBILE ? mobileValue
+                    : confirmed.tier() == DeviceBooth.PcTier.LOW ? pcLowValue
+                    : confirmed.tier() == DeviceBooth.PcTier.HIGH ? pcHighValue : pcAverageValue;
+            if (dynVars != null) {
+                dynVars.setPlayerValue(id, variableName, platVal);
+                dynVars.setPlayerValue(id, tierVariableName, tierVal);
+            }
             p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.35f);
             close(id, p);
-            p.sendMessage(ChatColor.AQUA + "[PiCore] " + ChatColor.GRAY + "Platform set to "
-                    + ChatColor.WHITE + ChatColor.BOLD + value.toUpperCase(Locale.ROOT)
-                    + ChatColor.GRAY + " (%picore_p_" + variableName + "%).");
+            String label = confirmed.platform() == DeviceBooth.Platform.PC
+                    ? ("PC (" + (confirmed.tier() == DeviceBooth.PcTier.LOW ? "Low-End"
+                    : confirmed.tier() == DeviceBooth.PcTier.HIGH ? "High-End" : "Average") + ")")
+                    : "MOBILE";
+            p.sendMessage(ChatColor.AQUA + "[PiCore] " + ChatColor.GRAY + "Device set to "
+                    + ChatColor.WHITE + ChatColor.BOLD + label + ChatColor.GRAY + ".");
         } else if (booth.stage() != before) {
             p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.4f);
         }
@@ -380,11 +404,15 @@ public final class DevicePromptService implements Listener {
         switch (op) {
             case "status" -> {
                 int pcCount = dynVars != null ? dynVars.getPlayersWithValue(variableName, pcValue).size() : 0;
+                int lowCount = dynVars != null ? dynVars.getPlayersWithValue(tierVariableName, pcLowValue).size() : 0;
+                int avgCount = dynVars != null ? dynVars.getPlayersWithValue(tierVariableName, pcAverageValue).size() : 0;
+                int highCount = dynVars != null ? dynVars.getPlayersWithValue(tierVariableName, pcHighValue).size() : 0;
                 int mobCount = dynVars != null ? dynVars.getPlayersWithValue(variableName, mobileValue).size() : 0;
                 sender.sendMessage(ChatColor.AQUA + "[PiCore Device] "
                         + (enabled ? ChatColor.GREEN + "ENABLED" : ChatColor.RED + "DISABLED")
-                        + ChatColor.GRAY + " | Var: " + ChatColor.WHITE + "%picore_p_" + variableName + "%"
+                        + ChatColor.GRAY + " | Vars: " + ChatColor.WHITE + variableName + ", " + tierVariableName
                         + ChatColor.GRAY + " | PC: " + ChatColor.AQUA + pcCount
+                        + ChatColor.DARK_GRAY + " (" + lowCount + "/" + avgCount + "/" + highCount + ")"
                         + ChatColor.GRAY + " | Mobile: " + ChatColor.LIGHT_PURPLE + mobCount
                         + ChatColor.GRAY + " | In booth: " + ChatColor.YELLOW + active.size());
                 return true;
@@ -445,8 +473,11 @@ public final class DevicePromptService implements Listener {
                     return true;
                 }
                 OfflinePlayer target = Bukkit.getOfflinePlayer(args[2]);
-                if (dynVars != null) dynVars.setPlayerValue(target.getUniqueId(), variableName, "none");
-                sender.sendMessage(ChatColor.GREEN + "Reset %picore_p_" + variableName + "% for " + args[2] + " to none.");
+                if (dynVars != null) {
+                    dynVars.setPlayerValue(target.getUniqueId(), variableName, "none");
+                    dynVars.setPlayerValue(target.getUniqueId(), tierVariableName, "none");
+                }
+                sender.sendMessage(ChatColor.GREEN + "Reset device selection for " + args[2] + ".");
                 return true;
             }
             case "get" -> {
@@ -456,16 +487,26 @@ public final class DevicePromptService implements Listener {
                 }
                 OfflinePlayer target = Bukkit.getOfflinePlayer(args[2]);
                 String val = getSelection(target.getUniqueId());
-                sender.sendMessage(ChatColor.AQUA + args[2] + ChatColor.GRAY + " -> " + ChatColor.WHITE + val);
+                String tier = dynVars == null ? "none" : dynVars.getPlayerValue(target.getUniqueId(), tierVariableName);
+                sender.sendMessage(ChatColor.AQUA + args[2] + ChatColor.GRAY + " -> " + ChatColor.WHITE + val
+                        + (pcValue.equalsIgnoreCase(val) ? ChatColor.GRAY + " (tier: " + ChatColor.WHITE + tier + ChatColor.GRAY + ")" : ""));
                 return true;
             }
             case "list" -> {
                 String filter = args.length >= 3 ? args[2].toLowerCase(Locale.ROOT) : "";
-                if (!filter.equals(pcValue.toLowerCase(Locale.ROOT)) && !filter.equals(mobileValue.toLowerCase(Locale.ROOT))) {
-                    sender.sendMessage(ChatColor.RED + "Usage: /picore device list <" + pcValue + "|" + mobileValue + ">");
+                String varToQuery;
+                if (filter.equals(pcValue.toLowerCase(Locale.ROOT)) || filter.equals(mobileValue.toLowerCase(Locale.ROOT))) {
+                    varToQuery = variableName;
+                } else if (filter.equals(pcLowValue.toLowerCase(Locale.ROOT))
+                        || filter.equals(pcAverageValue.toLowerCase(Locale.ROOT))
+                        || filter.equals(pcHighValue.toLowerCase(Locale.ROOT))) {
+                    varToQuery = tierVariableName;
+                } else {
+                    sender.sendMessage(ChatColor.RED + "Usage: /picore device list <" + pcValue + "|" + mobileValue
+                            + "|" + pcLowValue + "|" + pcAverageValue + "|" + pcHighValue + ">");
                     return true;
                 }
-                List<UUID> uuids = dynVars != null ? dynVars.getPlayersWithValue(variableName, filter) : List.of();
+                List<UUID> uuids = dynVars != null ? dynVars.getPlayersWithValue(varToQuery, filter) : List.of();
                 List<String> names = new ArrayList<>();
                 for (UUID u : uuids) {
                     OfflinePlayer opPlayer = Bukkit.getOfflinePlayer(u);
@@ -488,7 +529,7 @@ public final class DevicePromptService implements Listener {
         if (args.length == 2) return List.of("status", "toggle", "on", "off", "open", "close", "reset", "get", "list");
         if (args.length == 3) {
             String op = args[1].toLowerCase(Locale.ROOT);
-            if (op.equals("list")) return List.of(pcValue, mobileValue);
+            if (op.equals("list")) return List.of(pcValue, mobileValue, pcLowValue, pcAverageValue, pcHighValue);
             if (op.equals("open") || op.equals("close") || op.equals("reset") || op.equals("get")) {
                 List<String> out = new ArrayList<>();
                 for (Player p : Bukkit.getOnlinePlayers()) out.add(p.getName());
