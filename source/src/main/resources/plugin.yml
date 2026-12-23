@@ -36,6 +36,10 @@ commands:
     description: Play, stream radio/personal music, download tracks, and manage playlists via Simple Voice Chat.
     usage: /music list | /music download <url> [id] | /music play <id|pl:name> | /music radio <id|pl:name> | /music personal <id|pl:name>
     permission: picore.music
+  device:
+    description: Select or change your Java Edition device profile (PC / Mobile).
+    usage: /device
+    permission: picore.device
 
 
 permissions:
@@ -51,3 +55,6 @@ permissions:
   picore.cinema.edit:
     description: Save and preview cinematics from the BuildBridge client camera editor.
     default: op
+  picore.device:
+    description: Use /device to select or change your Java Edition device profile.
+    default: true

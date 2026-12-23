@@ -68,8 +68,11 @@ public final class DevicePromptService implements Listener {
     private long joinDelayTicks;
     private String variableName;
     private String tierVariableName;
+    private String tagVariableName;
     private String pcValue;
     private String mobileValue;
+    private String pcTag;
+    private String mobileTag;
     private String pcLowValue;
     private String pcAverageValue;
     private String pcHighValue;
@@ -92,10 +95,14 @@ public final class DevicePromptService implements Listener {
         if (variableName.isEmpty()) variableName = "device";
         tierVariableName = cfg.getString("device-prompt.tier-variable", "device_tier").trim().toLowerCase(Locale.ROOT);
         if (tierVariableName.isEmpty()) tierVariableName = "device_tier";
+        tagVariableName = cfg.getString("device-prompt.tag-variable", "device_tag").trim().toLowerCase(Locale.ROOT);
+        if (tagVariableName.isEmpty()) tagVariableName = "device_tag";
         pcValue = cfg.getString("device-prompt.pc-value", "pc").trim();
         if (pcValue.isEmpty()) pcValue = "pc";
         mobileValue = cfg.getString("device-prompt.mobile-value", "mobile").trim();
         if (mobileValue.isEmpty()) mobileValue = "mobile";
+        pcTag = cfg.getString("device-prompt.pc-tag", "[pc]");
+        mobileTag = cfg.getString("device-prompt.mobile-tag", "[mb]");
         pcLowValue = cfg.getString("device-prompt.pc-low-value", "low").trim();
         if (pcLowValue.isEmpty()) pcLowValue = "low";
         pcAverageValue = cfg.getString("device-prompt.pc-average-value", "average").trim();
@@ -109,6 +116,9 @@ public final class DevicePromptService implements Listener {
         }
         if (dynVars != null && !dynVars.hasStatic(tierVariableName)) {
             dynVars.createStatic(tierVariableName, StaticVar.Scope.PLAYER, "none");
+        }
+        if (dynVars != null && !dynVars.hasStatic(tagVariableName)) {
+            dynVars.createStatic(tagVariableName, StaticVar.Scope.PLAYER, "");
         }
     }
 
@@ -262,12 +272,14 @@ public final class DevicePromptService implements Listener {
         DeviceBooth.Result confirmed = booth.handleClick();
         if (confirmed != null) {
             String platVal = confirmed.platform() == DeviceBooth.Platform.PC ? pcValue : mobileValue;
+            String tagVal = confirmed.platform() == DeviceBooth.Platform.PC ? pcTag : mobileTag;
             String tierVal = confirmed.platform() == DeviceBooth.Platform.MOBILE ? mobileValue
                     : confirmed.tier() == DeviceBooth.PcTier.LOW ? pcLowValue
                     : confirmed.tier() == DeviceBooth.PcTier.HIGH ? pcHighValue : pcAverageValue;
             if (dynVars != null) {
                 dynVars.setPlayerValue(id, variableName, platVal);
                 dynVars.setPlayerValue(id, tierVariableName, tierVal);
+                dynVars.setPlayerValue(id, tagVariableName, tagVal);
             }
             p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.35f);
             close(id, p);
@@ -476,6 +488,7 @@ public final class DevicePromptService implements Listener {
                 if (dynVars != null) {
                     dynVars.setPlayerValue(target.getUniqueId(), variableName, "none");
                     dynVars.setPlayerValue(target.getUniqueId(), tierVariableName, "none");
+                    dynVars.setPlayerValue(target.getUniqueId(), tagVariableName, "");
                 }
                 sender.sendMessage(ChatColor.GREEN + "Reset device selection for " + args[2] + ".");
                 return true;
@@ -523,6 +536,28 @@ public final class DevicePromptService implements Listener {
                 return true;
             }
         }
+    }
+
+    /** Player-facing {@code /device} command so Java players can select or reselect their platform anytime. */
+    public boolean playerCommand(CommandSender sender) {
+        if (!(sender instanceof Player p)) {
+            sender.sendMessage(ChatColor.RED + "This command can only be used by players.");
+            return true;
+        }
+        if (!enabled && !p.hasPermission("picore.admin")) {
+            p.sendMessage(ChatColor.GRAY + "Device selection is currently disabled.");
+            return true;
+        }
+        if (isBedrock(p.getUniqueId())) {
+            p.sendMessage(ChatColor.GRAY + "Device selection is only for Java Edition players.");
+            return true;
+        }
+        if (active.containsKey(p.getUniqueId())) {
+            p.sendMessage(ChatColor.YELLOW + "You are already in the device selector.");
+            return true;
+        }
+        open(p);
+        return true;
     }
 
     public List<String> complete(String[] args) {

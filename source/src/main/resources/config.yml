@@ -141,11 +141,15 @@ device-prompt:
   enabled: false
   prompt-on-join: true
   join-delay-ticks: 20
-  # PrimalVar player variable names written on confirm (%picore_p_device% and %picore_p_device_tier%).
+  # PrimalVar player variable names written on confirm:
+  # %picore_p_device% (pc|mobile), %picore_p_device_tier% (low|average|high|mobile), %picore_p_device_tag% ([pc]|[mb])
   variable: "device"
   tier-variable: "device_tier"
+  tag-variable: "device_tag"
   pc-value: "pc"
   mobile-value: "mobile"
+  pc-tag: "[pc]"
+  mobile-tag: "[mb]"
   pc-low-value: "low"
   pc-average-value: "average"
   pc-high-value: "high"

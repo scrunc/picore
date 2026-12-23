@@ -217,6 +217,9 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
         this.warps = new org.illustro.picore.entrance.PiWarps(this);
         this.effectsMenu = new org.illustro.picore.entrance.PiEffectsMenu(this, this.entrances);
         this.devicePrompt = new org.illustro.picore.device.DevicePromptService(this, this.dynVarManager);
+        if (getCommand("device") != null) {
+            getCommand("device").setExecutor((sender, cmd, label, args) -> this.devicePrompt.playerCommand(sender));
+        }
         if (getCommand("effects") != null) {
             getCommand("effects").setExecutor(this.effectsMenu);
             getCommand("effects").setTabCompleter(this.effectsMenu);
