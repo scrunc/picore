@@ -8,6 +8,7 @@ import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
@@ -18,28 +19,36 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Everything a match changes about a player, captured the instant before it does: all 41 inventory slots
- * (as Paper item bytes, so NBT/components round-trip exactly), the return location, game mode, health,
- * hunger, XP, flight and potion effects. The ENDER CHEST is deliberately absent — it is never touched, only
- * locked, which is what closes ArcadeGames' restore-rollback dupe (docs/arcadegames-inventory-safety-analysis.md H2).
+ * and 27 ender chest slots (as Paper item bytes, so NBT/components round-trip exactly), held item slot,
+ * return location, game mode, max health, health, absorption, hunger, XP, flight, potion effects, and
+ * vehicle UUID.
  */
 final class StashedState {
 
     static final int SLOTS = 41;
+    static final int ENDER_SLOTS = 27;
 
     final byte[][] items = new byte[SLOTS][];
+    final byte[][] enderItems = new byte[ENDER_SLOTS][];
+    boolean hasEnderChest;
     String world;
     double x, y, z;
     float yaw, pitch;
     GameMode gameMode = GameMode.SURVIVAL;
     double health = 20;
+    double maxHealth = -1;
+    double absorption;
+    int heldItemSlot = -1;
     int food = 20;
     float saturation = 5f;
     float exp;
     int level;
     boolean allowFlight, flying;
+    UUID vehicleUuid;
     final List<PotionEffect> effects = new ArrayList<>();
 
     static StashedState capture(Player p) {
@@ -49,24 +58,50 @@ final class StashedState {
             ItemStack it = src[i];
             s.items[i] = it == null || it.isEmpty() ? null : it.serializeAsBytes();
         }
+        ItemStack[] ender = p.getEnderChest().getContents();
+        s.hasEnderChest = true;
+        for (int i = 0; i < ENDER_SLOTS && i < ender.length; i++) {
+            ItemStack it = ender[i];
+            s.enderItems[i] = it == null || it.isEmpty() ? null : it.serializeAsBytes();
+        }
         Location l = p.getLocation();
         s.world = l.getWorld() != null ? l.getWorld().getName() : null;
         s.x = l.getX(); s.y = l.getY(); s.z = l.getZ(); s.yaw = l.getYaw(); s.pitch = l.getPitch();
         s.gameMode = p.getGameMode();
+        AttributeInstance maxHp = p.getAttribute(Attribute.MAX_HEALTH);
+        s.maxHealth = maxHp != null ? maxHp.getBaseValue() : 20.0;
         s.health = p.getHealth();
+        s.absorption = p.getAbsorptionAmount();
+        s.heldItemSlot = p.getInventory().getHeldItemSlot();
         s.food = p.getFoodLevel();
         s.saturation = p.getSaturation();
         s.exp = p.getExp();
         s.level = p.getLevel();
         s.allowFlight = p.getAllowFlight();
         s.flying = p.isFlying();
+        Entity vehicle = p.getVehicle();
+        s.vehicleUuid = vehicle != null ? vehicle.getUniqueId() : null;
         s.effects.addAll(p.getActivePotionEffects());
         return s;
     }
 
     ItemStack[] contents() {
         ItemStack[] out = new ItemStack[SLOTS];
-        for (int i = 0; i < SLOTS; i++) out[i] = items[i] == null ? null : ItemStack.deserializeBytes(items[i]);
+        for (int i = 0; i < SLOTS; i++) {
+            if (items[i] == null) continue;
+            try { out[i] = ItemStack.deserializeBytes(items[i]); }
+            catch (RuntimeException ex) { Bukkit.getLogger().severe("PiVault: failed to deserialize stashed slot " + i + ": " + ex.getMessage()); }
+        }
+        return out;
+    }
+
+    ItemStack[] enderContents() {
+        ItemStack[] out = new ItemStack[ENDER_SLOTS];
+        for (int i = 0; i < ENDER_SLOTS; i++) {
+            if (enderItems[i] == null) continue;
+            try { out[i] = ItemStack.deserializeBytes(enderItems[i]); }
+            catch (RuntimeException ex) { Bukkit.getLogger().severe("PiVault: failed to deserialize stashed ender slot " + i + ": " + ex.getMessage()); }
+        }
         return out;
     }
 
@@ -82,8 +117,11 @@ final class StashedState {
         p.setFallDistance(0);
         p.setGameMode(gameMode);
         AttributeInstance maxHp = p.getAttribute(Attribute.MAX_HEALTH);
+        if (maxHp != null && maxHealth > 0) maxHp.setBaseValue(maxHealth);
         double cap = maxHp != null ? maxHp.getValue() : 20.0;
         p.setHealth(Math.max(0.5, Math.min(health, cap)));
+        p.setAbsorptionAmount(Math.max(0.0, absorption));
+        if (heldItemSlot >= 0 && heldItemSlot < 9) p.getInventory().setHeldItemSlot(heldItemSlot);
         p.setFoodLevel(food);
         p.setSaturation(saturation);
         p.setExp(exp);
@@ -92,6 +130,16 @@ final class StashedState {
         p.setFlying(allowFlight && flying);
         for (PotionEffect active : new ArrayList<>(p.getActivePotionEffects())) p.removePotionEffect(active.getType());
         for (PotionEffect e : effects) p.addPotionEffect(e);
+    }
+
+    /** Re-seat the player in their previous vehicle if it is still valid and nearby. MAIN THREAD. */
+    void remountVehicle(Player p) {
+        if (vehicleUuid == null || p.isInsideVehicle()) return;
+        Entity v = Bukkit.getEntity(vehicleUuid);
+        if (v != null && v.isValid() && !v.isDead() && v.getWorld().equals(p.getWorld())
+                && v.getLocation().distanceSquared(p.getLocation()) <= 256.0) {
+            try { v.addPassenger(p); } catch (RuntimeException ignored) { }
+        }
     }
 
     // --- binary IO ---
@@ -122,9 +170,22 @@ final class StashedState {
             out.writeInt(b == null ? -1 : b.length);
             if (b != null) out.write(b);
         }
+        // v2 fields
+        out.writeInt(heldItemSlot);
+        out.writeDouble(absorption);
+        out.writeDouble(maxHealth);
+        out.writeUTF(vehicleUuid == null ? "" : vehicleUuid.toString());
+        out.writeBoolean(hasEnderChest);
+        if (hasEnderChest) {
+            for (int i = 0; i < ENDER_SLOTS; i++) {
+                byte[] b = enderItems[i];
+                out.writeInt(b == null ? -1 : b.length);
+                if (b != null) out.write(b);
+            }
+        }
     }
 
-    static StashedState read(DataInputStream in) throws IOException {
+    static StashedState read(DataInputStream in, int format) throws IOException {
         StashedState s = new StashedState();
         String w = in.readUTF();
         s.world = w.isEmpty() ? null : w;
@@ -153,6 +214,25 @@ final class StashedState {
             byte[] b = new byte[len];
             in.readFully(b);
             s.items[i] = b;
+        }
+        if (format >= 2) {
+            s.heldItemSlot = in.readInt();
+            s.absorption = in.readDouble();
+            s.maxHealth = in.readDouble();
+            String vu = in.readUTF();
+            if (!vu.isEmpty()) {
+                try { s.vehicleUuid = UUID.fromString(vu); } catch (IllegalArgumentException ignored) { }
+            }
+            s.hasEnderChest = in.readBoolean();
+            if (s.hasEnderChest) {
+                for (int i = 0; i < ENDER_SLOTS; i++) {
+                    int len = in.readInt();
+                    if (len < 0) continue;
+                    byte[] b = new byte[len];
+                    in.readFully(b);
+                    s.enderItems[i] = b;
+                }
+            }
         }
         return s;
     }

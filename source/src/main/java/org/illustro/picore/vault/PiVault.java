@@ -70,7 +70,7 @@ import java.util.function.Predicate;
 public final class PiVault implements Listener {
 
     private static final String MAGIC = "MGSTASH";       // kept: Morphic Games stashes stay readable after it switches over
-    private static final int FORMAT = 1;
+    private static final int FORMAT = 2;
 
     private final Plugin plugin;
     private final File dir;
@@ -154,6 +154,9 @@ public final class PiVault implements Listener {
      */
     public boolean stash(Player p, String matchId) {
         UUID id = p.getUniqueId();
+        if (isStashed(id) && !pending.containsKey(id) && !inMatch.test(id) && !gameWorld.test(p.getWorld())) {
+            recoverStaleStash(p, matchId);
+        }
         if (isStashed(id) || pending.containsKey(id) || gameWorld.test(p.getWorld())) return false;
         p.closeInventory();
         StashedState s = StashedState.capture(p);
@@ -165,22 +168,63 @@ public final class PiVault implements Listener {
         cache.put(id, s);
         onDisk.add(id);
         p.getPersistentDataContainer().set(flagKey, PersistentDataType.STRING, matchId);
+        p.getEnderChest().clear();
         wipe(p);
         return true;
     }
 
-    /** Blank slate for a game: no items, no effects, survival, full health/hunger, no XP. */
+    /** Safely recover a stale or orphan stash when the player is outside any match and outside game worlds. */
+    private void recoverStaleStash(Player p, String matchId) {
+        UUID id = p.getUniqueId();
+        boolean flagged = p.getPersistentDataContainer().has(flagKey, PersistentDataType.STRING);
+        if (!flagged) {
+            cache.remove(id);
+            retire(id, ".orphan");
+            plugin.getLogger().warning("Vault: retired stale orphan stash for " + p.getName() + " before " + matchId + ".");
+            return;
+        }
+        StashedState s = cache.get(id);
+        if (s == null && onDisk.contains(id)) {
+            try { s = read(id); cache.put(id, s); }
+            catch (IOException e) {
+                plugin.getLogger().severe("Vault: stale stash for " + p.getName() + " is unreadable (" + e + ") — left on disk.");
+                return;
+            }
+        }
+        if (s == null) return;
+        p.closeInventory();
+        List<ItemStack> extras = new ArrayList<>();
+        ItemStack cursor = p.getItemOnCursor();
+        if (!cursor.isEmpty() && !isTagged(cursor)) extras.add(cursor);
+        p.setItemOnCursor(null);
+        for (ItemStack it : p.getInventory().getContents()) {
+            if (it != null && !it.isEmpty() && !isTagged(it)) extras.add(it);
+        }
+        p.getInventory().clear();
+        finish(p, s, p.getLocation(), extras);
+        plugin.getLogger().warning("Vault: auto-recovered stale stash for " + p.getName() + " before " + matchId + ".");
+    }
+
+    /** Blank slate for a game: no items, no effects, survival, full health/hunger, no XP, dismounted. */
     public void wipe(Player p) {
+        if (p.isInsideVehicle()) p.leaveVehicle();
         p.setItemOnCursor(null);
         p.getInventory().clear();
+        p.getInventory().setHeldItemSlot(0);
         for (PotionEffect e : new ArrayList<>(p.getActivePotionEffects())) p.removePotionEffect(e.getType());
         p.setFireTicks(0);
         p.setFallDistance(0);
         p.setGameMode(GameMode.SURVIVAL);
         p.setAllowFlight(false);
         p.setFlying(false);
+        p.setAbsorptionAmount(0.0);
         AttributeInstance hp = p.getAttribute(Attribute.MAX_HEALTH);
-        p.setHealth(hp != null ? hp.getValue() : 20.0);
+        if (hp != null) {
+            hp.setBaseValue(20.0);
+            p.setHealth(hp.getValue());
+        } else {
+            p.setHealth(20.0);
+        }
         p.setFoodLevel(20);
         p.setSaturation(5f);
         p.setExp(0f);
@@ -288,12 +332,17 @@ public final class PiVault implements Listener {
         if (!cursor.isEmpty() && !isTagged(cursor)) all.add(cursor);
         p.setItemOnCursor(null);
         for (ItemStack it : p.getInventory().getContents()) if (it != null && !it.isEmpty() && !isTagged(it)) all.add(it);
+        if (s.hasEnderChest) {
+            for (ItemStack it : p.getEnderChest().getContents()) if (it != null && !it.isEmpty() && !isTagged(it)) all.add(it);
+            p.getEnderChest().setContents(s.enderContents());
+        }
         p.getInventory().setContents(s.contents());
         s.applyStats(p);
         if (!all.isEmpty()) {
             Map<Integer, ItemStack> left = p.getInventory().addItem(all.toArray(new ItemStack[0]));
             for (ItemStack it : left.values()) p.getWorld().dropItemNaturally(p.getLocation(), it);
         }
+        s.remountVehicle(p);
         cache.remove(id);
         clearFlag(p);
         p.updateInventory();
@@ -483,8 +532,9 @@ public final class PiVault implements Listener {
     private StashedState read(UUID id) throws IOException {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file(id))))) {
             if (!MAGIC.equals(in.readUTF())) throw new IOException("bad magic");
-            if (in.readInt() != FORMAT) throw new IOException("unsupported format");
-            return StashedState.read(in);
+            int ver = in.readInt();
+            if (ver != 1 && ver != FORMAT) throw new IOException("unsupported format: " + ver);
+            return StashedState.read(in, ver);
         }
     }
 
