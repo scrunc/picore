@@ -276,24 +276,24 @@ final class DeviceBooth {
         double by = Math.floor(anchor.getY());
         double bz = Math.floor(anchor.getZ());
 
-        // Enclosed studio room shell (8x5x7.5) blocking out the surrounding world completely
-        spawnBlockDisplay(bx - 3.5, by - 0.5, bz - 3.0, 8.0f, 0.5f, 7.5f, Material.POLISHED_DEEPSLATE);   // floor
-        spawnBlockDisplay(bx - 3.5, by + 4.2, bz - 3.0, 8.0f, 0.5f, 7.5f, Material.BLACK_CONCRETE);       // ceiling
-        spawnBlockDisplay(bx - 3.5, by - 0.5, bz + 4.0, 8.0f, 5.2f, 0.5f, Material.BLACK_CONCRETE);       // front wall
-        spawnBlockDisplay(bx - 3.5, by - 0.5, bz - 3.0, 8.0f, 5.2f, 0.5f, Material.BLACK_CONCRETE);       // back wall
-        spawnBlockDisplay(bx - 3.5, by - 0.5, bz - 3.0, 0.5f, 5.2f, 7.5f, Material.DEEPSLATE_TILES);      // left wall
-        spawnBlockDisplay(bx + 4.0, by - 0.5, bz - 3.0, 0.5f, 5.2f, 7.5f, Material.DEEPSLATE_TILES);      // right wall
+        // Enclosed studio room shell with slight offsets so no faces are coplanar with real blocks or each other
+        spawnBlockDisplay(bx - 3.5, by - 0.48, bz - 3.0, 8.0f, 0.5f, 7.5f, Material.POLISHED_DEEPSLATE);    // floor (top at by+0.02, clears real ground)
+        spawnBlockDisplay(bx - 3.5, by + 4.22, bz - 3.0, 8.0f, 0.5f, 7.5f, Material.BLACK_CONCRETE);        // ceiling
+        spawnBlockDisplay(bx - 3.52, by - 0.52, bz + 4.02, 8.04f, 5.26f, 0.5f, Material.BLACK_CONCRETE);    // front wall
+        spawnBlockDisplay(bx - 3.52, by - 0.52, bz - 3.02, 8.04f, 5.26f, 0.5f, Material.BLACK_CONCRETE);    // back wall
+        spawnBlockDisplay(bx - 3.54, by - 0.50, bz - 3.00, 0.5f, 5.22f, 7.5f, Material.DEEPSLATE_TILES);    // left wall
+        spawnBlockDisplay(bx + 4.04, by - 0.50, bz - 3.00, 0.5f, 5.22f, 7.5f, Material.DEEPSLATE_TILES);    // right wall
 
-        // Machine console backing + bezel around the 4x2 map screen
-        spawnBlockDisplay(bx - 2.0, by + 1.0, bz + 3.02, 4.0f, 2.0f, 0.4f, Material.BLACK_CONCRETE);
-        spawnBlockDisplay(bx - 2.25, by + 0.0, bz + 2.85, 4.5f, 1.0f, 0.75f, Material.POLISHED_BLACKSTONE_BRICKS);
-        spawnBlockDisplay(bx - 2.25, by + 3.0, bz + 2.90, 4.5f, 0.35f, 0.65f, Material.POLISHED_BLACKSTONE_BRICKS);
-        spawnBlockDisplay(bx - 2.30, by + 0.0, bz + 2.90, 0.30f, 3.35f, 0.65f, Material.CYAN_TERRACOTTA);
-        spawnBlockDisplay(bx + 2.00, by + 0.0, bz + 2.90, 0.30f, 3.35f, 0.65f, Material.CYAN_TERRACOTTA);
+        // Machine console backing + bezel around the 4x2 map screen (non-overlapping bounds to prevent z-fighting)
+        spawnBlockDisplay(bx - 2.00, by + 1.00, bz + 3.02, 4.00f, 2.00f, 0.40f, Material.BLACK_CONCRETE);
+        spawnBlockDisplay(bx - 2.00, by + 0.02, bz + 2.86, 4.00f, 0.98f, 0.72f, Material.POLISHED_BLACKSTONE_BRICKS);
+        spawnBlockDisplay(bx - 2.00, by + 3.00, bz + 2.90, 4.00f, 0.35f, 0.65f, Material.POLISHED_BLACKSTONE_BRICKS);
+        spawnBlockDisplay(bx - 2.31, by + 0.02, bz + 2.88, 0.30f, 3.34f, 0.68f, Material.CYAN_TERRACOTTA);
+        spawnBlockDisplay(bx + 2.01, by + 0.02, bz + 2.88, 0.30f, 3.34f, 0.68f, Material.CYAN_TERRACOTTA);
 
         // Neon accent strips flanking the machine
-        spawnBlockDisplay(bx - 2.42, by + 0.2, bz + 2.88, 0.12f, 3.0f, 0.12f, Material.SEA_LANTERN);
-        spawnBlockDisplay(bx + 2.30, by + 0.2, bz + 2.88, 0.12f, 3.0f, 0.12f, Material.SEA_LANTERN);
+        spawnBlockDisplay(bx - 2.44, by + 0.20, bz + 2.87, 0.12f, 3.00f, 0.12f, Material.SEA_LANTERN);
+        spawnBlockDisplay(bx + 2.32, by + 0.20, bz + 2.87, 0.12f, 3.00f, 0.12f, Material.SEA_LANTERN);
 
         // Floating title nameplate above the machine
         int textId = SpigotReflectionUtil.generateEntityId();
