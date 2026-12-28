@@ -415,28 +415,36 @@ public final class PiMobService implements PiMobs, Listener {
         if (mobs.isEmpty() && holds.isEmpty()) return;
         long serverTick = Bukkit.getCurrentTick();
         for (ModeledMob m : alive()) {
-            if (!m.entity.isValid()) {
-                if (!m.entity.isDead()) remove(m, false);
-                continue;
-            }
-            m.tick(serverTick);
-            MobDef d = m.def;
-            if (m.caster != null && d.brain != null && !m.isHidden() && m.age % d.brain.every() == 0
-                    && m.entity.getTarget() != null) {
-                think(m);
-            }
-            if (d.ambient != null && d.ambient.every() > 0 && m.age % d.ambient.every() == 0 && m.stillTicks > 3 && !m.isHidden()) {
-                sound(m, m.entity.getLocation(), d.ambient);
-            }
-            if (d.step != null && d.step.every() > 0 && m.age % d.step.every() == 0 && m.stillTicks == 0 && !m.isHidden()) {
-                sound(m, m.entity.getLocation(), d.step);
-            }
-            if (m.bar != null && m.age % 10 == 0 && !m.isHidden()) {   // burrowed: the bar stays off
-                double r = d.bossbar.range();
-                m.updateBar(new ArrayList<>(m.entity.getWorld().getNearbyPlayers(m.entity.getLocation(), r)));
+            try {
+                tickMob(m, serverTick);
+            } catch (RuntimeException | LinkageError ex) {       // one mob's kit or model can't stop the others
+                org.illustro.picore.utils.FaultLog.warn(core, "[PiMobs] " + m.def.namespace, ex);
             }
         }
         if (!holds.isEmpty()) tickHolds(serverTick);
+    }
+
+    private void tickMob(ModeledMob m, long serverTick) {
+        if (!m.entity.isValid()) {
+            if (!m.entity.isDead()) remove(m, false);
+            return;
+        }
+        m.tick(serverTick);
+        MobDef d = m.def;
+        if (m.caster != null && d.brain != null && !m.isHidden() && m.age % d.brain.every() == 0
+                && m.entity.getTarget() != null) {
+            think(m);
+        }
+        if (d.ambient != null && d.ambient.every() > 0 && m.age % d.ambient.every() == 0 && m.stillTicks > 3 && !m.isHidden()) {
+            sound(m, m.entity.getLocation(), d.ambient);
+        }
+        if (d.step != null && d.step.every() > 0 && m.age % d.step.every() == 0 && m.stillTicks == 0 && !m.isHidden()) {
+            sound(m, m.entity.getLocation(), d.step);
+        }
+        if (m.bar != null && m.age % 10 == 0 && !m.isHidden()) {   // burrowed: the bar stays off
+            double r = d.bossbar.range();
+            m.updateBar(new ArrayList<>(m.entity.getWorld().getNearbyPlayers(m.entity.getLocation(), r)));
+        }
     }
 
     /** Brain: try the listed skills (shuffled, or in order) until one casts - cooldown, lock and requires gate them. */

@@ -41,6 +41,7 @@ public final class ButtonManager implements Listener {
     private final java.util.Set<PacketDisplay> pressing = new java.util.HashSet<>();
     private final Map<UUID, ModelInstance> hoverInstance = new HashMap<>();
     private final Map<UUID, Long> lastPress = new HashMap<>();
+    private final List<ModelInstance> withButtons = new ArrayList<>();
     private BukkitTask task;
 
     public ButtonManager(Plugin plugin, DisplayTracker tracker, Supplier<Collection<ModelInstance>> instances) {
@@ -63,6 +64,11 @@ public final class ButtonManager implements Listener {
     }
 
     private void tick() {
+        withButtons.clear();
+        for (ModelInstance inst : instances.get()) {
+            if (!inst.buttons().isEmpty() && !inst.isDestroyed() && inst.anchor().isWorldLoaded()) withButtons.add(inst);
+        }
+        if (withButtons.isEmpty() && hover.isEmpty()) return;
         for (Player p : plugin.getServer().getOnlinePlayers()) {
             PacketDisplay hit = null;
             ModelInstance hitInst = null;
@@ -70,8 +76,7 @@ public final class ButtonManager implements Listener {
             Location eye = p.getEyeLocation();
             Vector dir = eye.getDirection();
             World w = eye.getWorld();
-            for (ModelInstance inst : instances.get()) {
-                if (inst.buttons().isEmpty()) continue;
+            for (ModelInstance inst : withButtons) {
                 Location a = inst.anchor();
                 if (a.getWorld() != w || a.distanceSquared(eye) > NEAR * NEAR) continue;
                 for (PacketDisplay d : inst.buttons()) {
@@ -134,7 +139,7 @@ public final class ButtonManager implements Listener {
         Player p = e.getPlayer();
         PacketDisplay d = hover.get(p.getUniqueId());
         ModelInstance inst = hoverInstance.get(p.getUniqueId());
-        if (d == null || inst == null || d.button() == null) return;
+        if (d == null || inst == null || d.button() == null || inst.isDestroyed()) return;
         e.setCancelled(true);
 
         long now = plugin.getServer().getCurrentTick();

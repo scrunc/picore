@@ -3,11 +3,13 @@ package org.illustro.picore.model;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntIterator;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -56,6 +58,16 @@ public final class DisplayTracker implements Listener {
     private final Map<UUID, ClientQualityTier> playerTiers = new HashMap<>();
     private final Map<UUID, Int2LongOpenHashMap> nextSend = new HashMap<>();
     private final Map<UUID, Int2IntOpenHashMap> lastBand = new HashMap<>();
+    /** Per viewer: changes to displays they can see that were held back (distance band, packet budget). */
+    private final Map<UUID, Int2ObjectOpenHashMap<Missed>> missed = new HashMap<>();
+    private static final int MISSED_TELEPORT = 1 << 30;      // above every PacketDisplay.DIRTY_* bit
+
+    private static final class Missed {
+        final PacketDisplay display;
+        int bits;
+        Missed(PacketDisplay display) { this.display = display; }
+    }
+
     private static final long NO_DUE = Long.MIN_VALUE;
     private static final int NO_BAND = -1;
 
@@ -179,6 +191,7 @@ public final class DisplayTracker implements Listener {
             }
             if (carrier != null && s.remove(carrier.entityId())) {
                 batchScratch.addDespawn(carrier.entityId());
+                forget(uid, carrier.entityId());
             }
             batchScratch.flush(p, true);
         }
@@ -223,6 +236,7 @@ public final class DisplayTracker implements Listener {
         seen.clear();
         nextSend.clear();
         lastBand.clear();
+        missed.clear();
     }
 
     public void refresh(PacketDisplay display) { refresh(display, 2); }
@@ -246,7 +260,7 @@ public final class DisplayTracker implements Listener {
         double ox = display.originX(), oy = display.originY(), oz = display.originZ();
         int eid = display.entityId();
         Double minRd = display.minRenderDistance();
-        double minRdSq = (minRd != null && minRd > 0.0) ? (minRd * minRd) : 0.0;
+        int bits = teleportMoved ? mask | MISSED_TELEPORT : mask;
         Location pl = scratch;
 
         long nowTick = plugin.getServer().getCurrentTick();
@@ -257,49 +271,101 @@ public final class DisplayTracker implements Listener {
 
             ClientQualityTier tier = qualityTier(uid);
             double effRd = display.effectiveRenderDistance(renderDistance) * tier.distanceMultiplier();
-            double effRdSq = effRd * effRd;
-
-            if (!lodEnabled || (visibilityPolicy != null && visibilityPolicy.resolve(p, display) == RenderMode.FULL)) {
-                double d2 = distSq(ox, oy, oz, p.getLocation(pl));
-                if (d2 <= effRdSq && d2 >= minRdSq) {
-                    batchScratch.clear();
-                    if (teleportMoved) batchScratch.add(display.buildTeleportPacket());
-                    batchScratch.add(display.buildMetadataPacket(p, interpTicks, mask));
-                    batchScratch.flush(p, critical);
-                }
+            // scaled like in diff(): a low-tier client is shown the far model earlier, so it needs its updates earlier too
+            double effMin = minRd != null && minRd > 0.0 ? minRd * tier.distanceMultiplier() : 0.0;
+            double d2 = distSq(ox, oy, oz, p.getLocation(pl));
+            if (d2 > effRd * effRd || d2 < effMin * effMin) {
+                miss(uid, display, bits);        // about to despawn - or back in range before the tracker notices
                 continue;
             }
 
-            double d2 = distSq(ox, oy, oz, p.getLocation(pl));
-            if (d2 > effRdSq || d2 < minRdSq) continue;
+            if (!lodEnabled || (visibilityPolicy != null && visibilityPolicy.resolve(p, display) == RenderMode.FULL)) {
+                sendUpdate(p, uid, display, interpTicks, bits, critical);
+                continue;
+            }
+
             int band = bandFor(d2, tier);
             int prev = lastBandOf(uid, eid);
             boolean bandChanged = prev != NO_BAND && prev != band;
 
             if (band == BAND_FULL) {
-                batchScratch.clear();
-                if (teleportMoved) batchScratch.add(display.buildTeleportPacket());
-                batchScratch.add(display.buildMetadataPacket(p, interpTicks, mask));
-                batchScratch.flush(p, critical);
+                sendUpdate(p, uid, display, interpTicks, bits, critical);
                 if (bandChanged) remember(uid, eid, band, nowTick, tier);
                 continue;
             }
 
             if (band == BAND_STATIC && distantSnapMillis <= 0L && !critical) {
+                miss(uid, display, bits);
                 if (bandChanged) remember(uid, eid, band, nowTick, tier);
                 continue;
             }
 
             long due = nextDue(uid, eid);
-            if (due != NO_DUE && nowTick < due && !bandChanged && !critical) continue;
+            if (due != NO_DUE && nowTick < due && !bandChanged && !critical) {
+                miss(uid, display, bits);
+                continue;
+            }
 
-            batchScratch.clear();
-            if (teleportMoved) batchScratch.add(display.buildTeleportPacket());
-            int scaledInterp = band == BAND_REDUCED
-                    ? Math.max(interpTicks, reducedIntervalTicks * Math.max(1, tier.animCadenceMultiplier()))
-                    : 0;
-            batchScratch.add(display.buildMetadataPacket(p, scaledInterp, mask));
-            batchScratch.flush(p, critical);
+            sendUpdate(p, uid, display, bandInterp(band, interpTicks, tier), bits, critical);
+            remember(uid, eid, band, nowTick, tier);
+        }
+    }
+
+    private int bandInterp(int band, int interpTicks, ClientQualityTier tier) {
+        if (band == BAND_FULL) return interpTicks;
+        return band == BAND_REDUCED ? Math.max(interpTicks, reducedIntervalTicks * Math.max(1, tier.animCadenceMultiplier())) : 0;
+    }
+
+    /** Sends {@code bits} plus everything this viewer missed before; what the packet budget refuses is kept for later. */
+    private boolean sendUpdate(Player p, UUID uid, PacketDisplay display, int interpTicks, int bits, boolean critical) {
+        Int2ObjectOpenHashMap<Missed> per = missed.get(uid);
+        Missed m = per == null ? null : per.get(display.entityId());
+        if (m != null) {
+            bits |= m.bits;
+            m.bits = 0;
+        }
+        int mask = bits & ~MISSED_TELEPORT;
+        batchScratch.clear();
+        if ((bits & MISSED_TELEPORT) != 0) batchScratch.add(display.buildTeleportPacket());
+        if (mask != 0) batchScratch.add(display.buildMetadataPacket(p, interpTicks, mask));
+        if (batchScratch.tryFlush(p, critical)) return true;
+        miss(uid, display, bits);
+        return false;
+    }
+
+    private void miss(UUID uid, PacketDisplay display, int bits) {
+        missed.computeIfAbsent(uid, k -> new Int2ObjectOpenHashMap<>())
+                .computeIfAbsent(display.entityId(), k -> new Missed(display)).bits |= bits;
+    }
+
+    /**
+     * Distant viewers get fewer updates and busy ones run into the packet budget. An animation that stops in between
+     * would leave them on an old pose for good (a door half open), so the rest goes out here once it is due.
+     */
+    private void flushMissed(Player p, UUID uid, IntOpenHashSet s, double px, double py, double pz,
+                             ClientQualityTier tier, long nowTick) {
+        Int2ObjectOpenHashMap<Missed> per = missed.get(uid);
+        if (per == null || per.isEmpty()) return;
+        ObjectIterator<Int2ObjectMap.Entry<Missed>> it = per.int2ObjectEntrySet().fastIterator();
+        while (it.hasNext()) {
+            Int2ObjectMap.Entry<Missed> e = it.next();
+            int eid = e.getIntKey();
+            Missed m = e.getValue();
+            if (!s.contains(eid)) { it.remove(); continue; }
+            if (m.bits == 0) continue;
+            PacketDisplay d = m.display;
+            if (!lodEnabled || d.isCarrier() || (visibilityPolicy != null && visibilityPolicy.resolve(p, d) == RenderMode.FULL)) {
+                if (!sendUpdate(p, uid, d, 2, 0, false)) return;      // budget used up: the rest next time
+                continue;
+            }
+            double dx = d.originX() - px, dy = d.originY() - py, dz = d.originZ() - pz;
+            int band = bandFor(dx * dx + dy * dy + dz * dz, tier);
+            if (band == BAND_STATIC && distantSnapMillis <= 0L) continue;
+            if (band != BAND_FULL) {
+                long due = nextDue(uid, eid);
+                if (due != NO_DUE && nowTick < due) continue;
+            }
+            if (!sendUpdate(p, uid, d, bandInterp(band, 2, tier), 0, false)) return;
             remember(uid, eid, band, nowTick, tier);
         }
     }
@@ -310,11 +376,18 @@ public final class DisplayTracker implements Listener {
         int eid = display.entityId();
         var pkt = display.buildTeleportPacket();
         for (Player p : plugin.getServer().getOnlinePlayers()) {
-            IntOpenHashSet s = seen.get(p.getUniqueId());
+            UUID uid = p.getUniqueId();
+            IntOpenHashSet s = seen.get(uid);
             if (s != null && s.contains(eid) && p.getWorld() == dWorld) {
                 batchScratch.clear();
                 batchScratch.add(pkt);
-                batchScratch.flush(p, false);
+                if (!batchScratch.tryFlush(p, false)) {
+                    miss(uid, display, MISSED_TELEPORT);
+                } else {
+                    Int2ObjectOpenHashMap<Missed> per = missed.get(uid);
+                    Missed m = per == null ? null : per.get(eid);
+                    if (m != null) m.bits &= ~MISSED_TELEPORT;
+                }
             }
         }
     }
@@ -338,6 +411,7 @@ public final class DisplayTracker implements Listener {
 
     private void tick() {
         int ring = ringRadius();
+        long nowTick = plugin.getServer().getCurrentTick();
         Location pl = scratch;
         for (Player p : plugin.getServer().getOnlinePlayers()) {
             UUID uid = p.getUniqueId();
@@ -404,6 +478,7 @@ public final class DisplayTracker implements Listener {
             }
 
             batchScratch.flush(p, true);
+            flushMissed(p, uid, s, px, py, pz, tier, nowTick);
         }
     }
 
@@ -417,7 +492,10 @@ public final class DisplayTracker implements Listener {
             if (s.contains(peid)) carrierActiveIdsScratch.add(peid);
         }
         if (carrierActiveIdsScratch.isEmpty()) {
-            if (s.remove(cid)) batchScratch.addDespawn(cid);
+            if (s.remove(cid)) {
+                batchScratch.addDespawn(cid);
+                forget(p.getUniqueId(), cid);
+            }
         } else {
             if (!s.contains(cid)) {
                 carrier.appendSpawn(batchScratch, p);
@@ -553,11 +631,14 @@ public final class DisplayTracker implements Listener {
         if (a != null) a.remove(eid);
         Int2IntOpenHashMap b = lastBand.get(uid);
         if (b != null) b.remove(eid);
+        Int2ObjectOpenHashMap<Missed> c = missed.get(uid);
+        if (c != null) c.remove(eid);
     }
 
     private void forgetAll(UUID uid) {
         nextSend.remove(uid);
         lastBand.remove(uid);
+        missed.remove(uid);
         PacketBatch.clearPlayer(uid);
     }
 

@@ -33,7 +33,7 @@ public final class PlaylistLibrary {
     public synchronized void load() {
         playlists.clear();
         if (!file.isFile()) return;
-        YamlConfiguration y = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration y = org.illustro.picore.utils.SafeYaml.load(file, plugin.getLogger());
         ConfigurationSection root = y.getConfigurationSection("playlists");
         if (root != null) {
             for (String name : root.getKeys(false)) {

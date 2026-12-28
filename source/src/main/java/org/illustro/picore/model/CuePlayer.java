@@ -7,6 +7,7 @@ import org.bukkit.Particle;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.illustro.picore.model.anim.Cue;
+import org.illustro.picore.utils.FaultLog;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -113,12 +114,21 @@ public final class CuePlayer {
             }
             double t = r.t();
             for (Cue.Step s : r.cue.steps()) {
-                if (t + 1e-6 >= s.at && r.fired.add(s)) fire(r, s);
+                if (t + 1e-6 >= s.at && r.fired.add(s)) {
+                    try { fire(r, s); } catch (RuntimeException ex) { FaultLog.warn(plugin, "[PiModels] cue step", ex); }
+                }
             }
-            for (Tween tw : r.tweens) if (!tw.done) stepTween(tw, t);
+            for (Tween tw : r.tweens) {
+                if (tw.done) continue;
+                try {
+                    stepTween(tw, t);
+                } catch (RuntimeException ex) {
+                    tw.done = true;                        // a tween that can't run must not hold the cue open
+                    FaultLog.warn(plugin, "[PiModels] cue tween", ex);
+                }
+            }
             if (t >= r.cue.length() && r.tweens.stream().allMatch(tw -> tw.done)) {
-                end(r);
-                runs.remove(i);
+                try { end(r); } finally { runs.remove(i); }   // removed whatever happens: onEnd (often a payout) runs once
             }
         }
     }
@@ -126,7 +136,7 @@ public final class CuePlayer {
     private void fire(Run r, Cue.Step s) {
         if (s.sound != null) {
             Location at = r.inst.anchor().add(0.5, 0.8, 0.5);
-            if (at.getWorld() != null) {
+            if (at.isWorldLoaded()) {
                 at.getWorld().playSound(at, s.sound, s.volume, (float) num(sub(s.pitch, r.vars), 1));
             }
         }
@@ -137,7 +147,7 @@ public final class CuePlayer {
                 float[] wo = r.root.rotateVec((float) o[0], (float) o[1], (float) o[2]);
                 double[] sp = s.pSpread == null ? new double[]{0.2, 0.2, 0.2} : s.pSpread;
                 Location at = r.inst.anchor().add(0.5 + wo[0], wo[1], 0.5 + wo[2]);
-                if (at.getWorld() != null) at.getWorld().spawnParticle(pt, at, s.count, sp[0], sp[1], sp[2], s.pSpeed);
+                if (at.isWorldLoaded()) at.getWorld().spawnParticle(pt, at, s.count, sp[0], sp[1], sp[2], s.pSpeed);
             }
         }
         if (s.message != null && r.actor != null && r.actor.isOnline()) {
@@ -240,15 +250,22 @@ public final class CuePlayer {
     private void end(Run r) {
         for (Map.Entry<PacketDisplay, MTransform> e : r.rest.entrySet()) {
             PacketDisplay d = e.getKey();
-            if (!r.keep.contains(d)) {
-                d.forceTransform(e.getValue());
-                d.forceContent(null);
+            try {
+                if (!r.keep.contains(d)) {
+                    d.forceTransform(e.getValue());
+                    d.forceContent(null);
+                }
+                tracker.forEachViewer(d, p -> d.sendGlowArgb(p, null));
+                d.lock(false);
+                tracker.refresh(d, 2);
+            } catch (RuntimeException ex) {
+                d.lock(false);
+                FaultLog.warn(plugin, "[PiModels] cue reset", ex);
             }
-            tracker.forEachViewer(d, p -> d.sendGlowArgb(p, null));
-            d.lock(false);
-            tracker.refresh(d, 2);
         }
-        if (r.onEnd != null) r.onEnd.run();
+        if (r.onEnd != null) {
+            try { r.onEnd.run(); } catch (RuntimeException | LinkageError ex) { FaultLog.warn(plugin, "[PiModels] cue onEnd", ex); }
+        }
     }
 
     private static List<PacketDisplay> select(ModelInstance inst, String spec) {

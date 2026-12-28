@@ -103,10 +103,15 @@ public final class PacketBatch {
     }
 
     public void flush(Player player, boolean critical) {
+        tryFlush(player, critical);
+    }
+
+    /** Sends and empties the batch. False only when the player's per-tick budget refused it (nothing was sent). */
+    boolean tryFlush(Player player, boolean critical) {
         try {
-            if (isEmpty()) return;
+            if (isEmpty()) return true;
             User user = activeUser(player);
-            if (user == null) return;
+            if (user == null) return true;
 
             if (!pendingDespawns.isEmpty()) {
                 queue.add(new WrapperPlayServerDestroyEntities(pendingDespawns.toIntArray()));
@@ -114,14 +119,14 @@ public final class PacketBatch {
 
             int total = queue.size();
             if (!critical && !tryAcquireBudget(player, total)) {
-                return;
+                return false;
             }
 
             if (total == 1 || !bundleEnabled) {
                 for (int i = 0; i < total; i++) {
                     user.sendPacket(queue.get(i));
                 }
-                return;
+                return true;
             }
 
             int offset = 0;
@@ -152,5 +157,6 @@ public final class PacketBatch {
             queue.clear();
             pendingDespawns.clear();
         }
+        return true;
     }
 }

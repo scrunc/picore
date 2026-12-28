@@ -208,9 +208,9 @@ public final class PiPackService implements PiPacks, Listener {
             String hex = HexFormat.of().formatHex(hash);
             Entry old = packs.get(key(owner.getName(), id));
             http.put(hex, zip);
-            if (old != null && !old.sha1().equals(hex) && old.file() != null) http.remove(old.sha1());
             Entry e = new Entry(owner.getName(), id, uuidFor(owner.getName(), id), baseUrl + "/p/" + hex + ".zip", hex, hash, zip.length(), zip);
             packs.put(key(owner.getName(), id), e);
+            if (!hex.equals(old == null ? hex : old.sha1())) stopServing(old);
             return e;
         } catch (IOException | RuntimeException ex) {
             plugin.getLogger().warning("[Packs] could not register " + owner.getName() + ":" + id + " - " + ex.getMessage());
@@ -247,7 +247,20 @@ public final class PiPackService implements PiPacks, Listener {
     @Override
     public void unregister(Plugin owner, String id) {
         Entry e = packs.remove(key(owner.getName(), id));
-        if (e != null && e.file() != null) http.remove(e.sha1());
+        stopServing(e);
+    }
+
+    /** Takes a dropped pack's file off the host - unless another pack has the same content (same hash, same link). */
+    private void stopServing(Entry gone) {
+        if (gone == null || gone.file() == null) return;
+        for (Entry other : packs.values()) {
+            if (other.file() == null || !other.sha1().equals(gone.sha1()) || !other.file().isFile()) continue;
+            try {
+                http.put(gone.sha1(), other.file());
+                return;
+            } catch (IOException ignored) { }
+        }
+        http.remove(gone.sha1());
     }
 
     @Override public Pack get(Plugin owner, String id) { return packs.get(key(owner.getName(), id)); }

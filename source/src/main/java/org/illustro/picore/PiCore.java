@@ -30,6 +30,8 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
     private UpdateRegistry updateRegistry;
     private PiCoreUpdater updater;
     private org.illustro.picore.dynvar.DynVarManager dynVarManager;
+    private org.illustro.picore.glipho.GliphoRegistry gliphoRegistry;
+    private org.illustro.picore.glipho.GliphoRenderer gliphoRenderer;
     private org.illustro.picore.morph.PiMorphService morph;
     private org.illustro.picore.audio.PiAudioService audio;
     private org.illustro.picore.music.PiMusic music;
@@ -186,6 +188,25 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
             getLogger().info("[PrimalVar] Hooked into PlaceholderAPI (%picore_s_*, %picore_p_*, %picore_l_*, %picore_math:*).");
         }
 
+        // 3b2. Initialize PiGlipho (packless MC 1.21.9+ sprite & placeholder encaser engine)
+        org.illustro.picore.glipho.GliphoSprites.load(getServer().getMinecraftVersion());
+        this.gliphoRegistry = new org.illustro.picore.glipho.GliphoRegistry(this);
+        this.gliphoRenderer = new org.illustro.picore.glipho.GliphoRenderer(this.gliphoRegistry);
+        org.illustro.picore.glipho.PiGlipho.init(this.gliphoRegistry, this.gliphoRenderer);
+        org.illustro.picore.glipho.GliphoCommand gliphoCmd = new org.illustro.picore.glipho.GliphoCommand(this, this.gliphoRegistry, this.gliphoRenderer);
+        if (getCommand("piglipho") != null) {
+            getCommand("piglipho").setExecutor(gliphoCmd);
+            getCommand("piglipho").setTabCompleter(gliphoCmd);
+        }
+        if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            new org.illustro.picore.glipho.GliphoExpansion(this, this.gliphoRenderer).register();
+            getLogger().info("[PiGlipho] Hooked into PlaceholderAPI (%piglipho_*%) — "
+                    + gliphoRegistry.fontNames().size() + " fonts, "
+                    + gliphoRegistry.iconNames().size() + " icons, "
+                    + org.illustro.picore.glipho.GliphoSprites.count() + " vanilla sprites, "
+                    + gliphoRegistry.encaserNames().size() + " encasers.");
+        }
+
         // 3c. Optional engines, published as Bukkit services
         this.worlds = new org.illustro.picore.world.PiWorlds(this);
         if (getConfig().getBoolean("modules.morph", true)) {
@@ -262,45 +283,35 @@ public class PiCore extends JavaPlugin implements org.bukkit.command.TabExecutor
 
     @Override
     public void onDisable() {
-        if (dynVarManager != null) {
-            dynVarManager.savePlayerData();
-        }
-        if (morph != null) {
-            morph.shutdown();
-            morph = null;
-        }
-        if (music != null) {
-            music.shutdown();
-            music = null;
-        }
-        if (audio != null) {
-            audio.shutdown();
-            audio = null;
-        }
-        if (screens != null) {
-            screens.shutdown();
-            screens = null;
-        }
-        if (models != null) {
-            models.shutdown();
-            models = null;
-        }
-        if (mobs != null) { mobs.shutdown(); mobs = null; }          // before skills: mobs hold skill sessions
-        if (worlds != null) { worlds.shutdown(); worlds = null; }
-        if (skills != null) { skills.shutdown(); skills = null; }
-        if (dialogs != null) { dialogs.shutdown(); dialogs = null; }
-        if (packs != null) { packs.shutdown(); packs = null; }
-        if (cinemas != null) { cinemas.shutdown(); cinemas = null; }
-        if (cinematic != null) {
-            cinematic.shutdown();           // every viewer gets their camera, game mode and position back
-            cinematic = null;
-        }
-        if (effectsMenu != null) { effectsMenu.shutdown(); effectsMenu = null; }
-        if (devicePrompt != null) { devicePrompt.shutdown(); devicePrompt = null; }
-        if (entrances != null) { entrances.shutdown(); entrances = null; }
-        if (warps != null) { warps.shutdown(); warps = null; }
+        // Each step on its own: one failing must not cost the later ones (saved data, players still in a cinematic).
+        stop("menus", PiMenuGuard::closeAllOnShutdown);
+        if (dynVarManager != null) stop("variables", dynVarManager::shutdown);
+        if (morph != null) { stop("morph", morph::shutdown); morph = null; }
+        if (music != null) { stop("music", music::shutdown); music = null; }
+        if (audio != null) { stop("audio", audio::shutdown); audio = null; }
+        if (screens != null) { stop("screens", screens::shutdown); screens = null; }
+        if (models != null) { stop("models", models::shutdown); models = null; }
+        if (mobs != null) { stop("mobs", mobs::shutdown); mobs = null; }          // before skills: mobs hold skill sessions
+        if (worlds != null) { stop("worlds", worlds::shutdown); worlds = null; }
+        if (skills != null) { stop("skills", skills::shutdown); skills = null; }
+        if (dialogs != null) { stop("dialogs", dialogs::shutdown); dialogs = null; }
+        if (packs != null) { stop("packs", packs::shutdown); packs = null; }
+        if (cinemas != null) { stop("cinemas", cinemas::shutdown); cinemas = null; }
+        if (cinematic != null) { stop("cinematic", cinematic::shutdown); cinematic = null; }   // viewers get camera, game mode and position back
+        if (effectsMenu != null) { stop("effects menu", effectsMenu::shutdown); effectsMenu = null; }
+        if (devicePrompt != null) { stop("device prompt", devicePrompt::shutdown); devicePrompt = null; }
+        if (entrances != null) { stop("entrances", entrances::shutdown); entrances = null; }
+        if (warps != null) { stop("warps", warps::shutdown); warps = null; }
         getLogger().info("PiCore disabled.");
         instance = null;
+    }
+
+    private void stop(String part, Runnable shutdown) {
+        try {
+            shutdown.run();
+        } catch (Throwable t) {
+            getLogger().log(java.util.logging.Level.SEVERE, "Shutting down " + part + " failed", t);
+        }
     }
 
     @Override

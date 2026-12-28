@@ -3,6 +3,8 @@ package org.illustro.picore.utils;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.minimessage.tag.Tag;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.md_5.bungee.api.ChatColor;
@@ -25,10 +27,24 @@ public final class PiText {
             "§x§([0-9a-fA-F])§([0-9a-fA-F])§([0-9a-fA-F])§([0-9a-fA-F])§([0-9a-fA-F])§([0-9a-fA-F])"
     );
     private static final Pattern LEGACY_CODE_PATTERN = Pattern.compile("[&§]([0-9a-fk-orA-FK-OR])");
-    private static final MiniMessage MM = MiniMessage.miniMessage();
+    private static final MiniMessage MM = createMiniMessage();
     private static final LegacyComponentSerializer LEGACY_SERIALIZER = LegacyComponentSerializer.legacySection();
 
     private PiText() {}
+
+    /** Object components (heads, sprites) exist from 1.21.9; older servers drop those tags instead of failing. */
+    private static MiniMessage createMiniMessage() {
+        TagResolver.Builder tags = TagResolver.builder().resolver(TagResolver.standard());
+        try {
+            Class.forName("net.kyori.adventure.text.object.ObjectContents", false, PiText.class.getClassLoader());
+            tags.resolver(ObjectTags.resolver());
+        } catch (ClassNotFoundException | LinkageError unsupported) {
+            for (String name : List.of("head_texture", "head_b64", "head", "sprite")) {
+                tags.resolver(TagResolver.resolver(name, (args, ctx) -> Tag.selfClosingInserting(Component.empty())));
+            }
+        }
+        return MiniMessage.builder().tags(tags.build()).build();
+    }
 
     /**
      * Parses a string into an Adventure Component supporting both MiniMessage tags
@@ -142,7 +158,6 @@ public final class PiText {
 
     public static List<String> color(List<String> lines) {
         if (lines == null) return new ArrayList<>();
-        List<Component> components = components(lines);
         List<String> out = new ArrayList<>(lines.size());
         for (String line : lines) {
             out.add(color(line));
@@ -161,7 +176,7 @@ public final class PiText {
         List<String> lines = new ArrayList<>();
         String[] words = colored.split(" ");
         StringBuilder currentLine = new StringBuilder();
-        String lastColors = "";
+        boolean fresh = true;                       // nothing but carried-over colours on this line yet
 
         for (String word : words) {
             String strippedLine = ChatColor.stripColor(currentLine.toString());
@@ -169,16 +184,12 @@ public final class PiText {
 
             if (strippedLine.length() + strippedWord.length() + 1 > maxLineLength && currentLine.length() > 0) {
                 lines.add(currentLine.toString());
-                lastColors = org.bukkit.ChatColor.getLastColors(currentLine.toString());
-                currentLine = new StringBuilder();
-                if (!lastColors.isEmpty()) {
-                    currentLine.append(lastColors);
-                }
+                currentLine = new StringBuilder(org.bukkit.ChatColor.getLastColors(currentLine.toString()));
+                fresh = true;
             }
-            if (currentLine.length() > 0 && !currentLine.toString().endsWith(lastColors)) {
-                currentLine.append(" ");
-            }
+            if (!fresh) currentLine.append(" ");
             currentLine.append(word);
+            fresh = false;
         }
         if (currentLine.length() > 0) {
             lines.add(currentLine.toString());

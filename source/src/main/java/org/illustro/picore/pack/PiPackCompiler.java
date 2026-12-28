@@ -166,7 +166,7 @@ public final class PiPackCompiler {
         String description = plugin.getConfig().getString("packs.compiler.description", "PiCore Server Resource Pack");
 
         // Load persisted codepoint map so codepoints stay stable across edits
-        YamlConfiguration persisted = mapFile().isFile() ? YamlConfiguration.loadConfiguration(mapFile()) : new YamlConfiguration();
+        YamlConfiguration persisted = org.illustro.picore.utils.SafeYaml.load(mapFile(), plugin.getLogger());
         Map<String, Character> savedMap = new HashMap<>();
         Set<Character> usedChars = new HashSet<>();
         ConfigurationSection mapSec = persisted.getConfigurationSection("glyphs");
@@ -417,7 +417,8 @@ public final class PiPackCompiler {
         File packsDir = new File(plugin.getDataFolder(), "packs");
         packsDir.mkdirs();
         File outZip = new File(packsDir, packId + ".zip");
-        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(outZip))) {
+        File partZip = new File(packsDir, packId + ".zip.part");      // the live zip may be downloading right now
+        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(partZip))) {
             for (var e : zipEntries.entrySet()) {
                 ZipEntry ze = new ZipEntry(e.getKey());
                 ze.setTime(FIXED_ZIP_TIME);
@@ -426,7 +427,14 @@ public final class PiPackCompiler {
                 zos.closeEntry();
             }
         } catch (IOException ex) {
+            partZip.delete();
             return new BuildResult(false, null, packId, loaded.size(), assetCount, "Failed writing zip: " + ex.getMessage());
+        }
+        try {
+            Files.move(partZip.toPath(), outZip.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException ex) {
+            partZip.delete();
+            return new BuildResult(false, null, packId, loaded.size(), assetCount, "Failed replacing " + outZip.getName() + ": " + ex.getMessage());
         }
 
         return new BuildResult(true, outZip, packId, loaded.size(), assetCount,

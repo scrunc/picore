@@ -70,7 +70,7 @@ public final class TrackLibrary {
     public synchronized void load() {
         tracks.clear();
         if (indexFile.isFile()) {
-            YamlConfiguration y = YamlConfiguration.loadConfiguration(indexFile);
+            YamlConfiguration y = org.illustro.picore.utils.SafeYaml.load(indexFile, plugin.getLogger());
             ConfigurationSection root = y.getConfigurationSection("tracks");
             if (root != null) {
                 for (String id : root.getKeys(false)) {

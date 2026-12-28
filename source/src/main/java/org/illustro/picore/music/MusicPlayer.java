@@ -51,6 +51,7 @@ public final class MusicPlayer implements Listener {
         long startedAt;
         boolean paused;
         int epoch;
+        int unloadable;                     // tracks in a row that would not decode
         AudioHandle single;
         final Map<UUID, AudioHandle> radio = new HashMap<>();
         BukkitTask advanceTask;
@@ -161,10 +162,13 @@ public final class MusicPlayer implements Listener {
             plugin.getServer().getScheduler().runTask(plugin, () -> {
                 if (sessions.get(s.key) != s || s.epoch != epoch) { if (result != null) result.accept(false); return; }
                 if (track == null) {
-                    if (advanceIndex(s)) startCurrent(s, result);
+                    // a looping queue where nothing decodes (ffmpeg missing) must end, not retry forever
+                    boolean allTried = ++s.unloadable >= s.queue.size() * (s.shuffle ? 2 : 1);
+                    if (!allTried && advanceIndex(s)) startCurrent(s, result);
                     else { endSession(s); if (result != null) result.accept(false); }
                     return;
                 }
+                s.unloadable = 0;
                 s.track = track;
                 s.startSample = 0;
                 startSegment(s);

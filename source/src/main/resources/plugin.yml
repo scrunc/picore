@@ -40,6 +40,11 @@ commands:
     description: Select or change your Java Edition device profile (PC / Mobile).
     usage: /device
     permission: picore.device
+  piglipho:
+    description: Packless 1.21.9+ sprite & placeholder encaser engine (preview, flags, icons, reload).
+    aliases: [glipho, piglyph]
+    usage: /piglipho <demo|preview|live|browse|emojis|flag|icons|animations|effects|fonts|palettes|encasers|reload>
+    permission: picore.glipho
 
 
 permissions:
@@ -57,4 +62,7 @@ permissions:
     default: op
   picore.device:
     description: Use /device to select or change your Java Edition device profile.
+    default: true
+  picore.glipho:
+    description: Use /piglipho (preview, flag picker, browse icons/fonts/palettes).
     default: true

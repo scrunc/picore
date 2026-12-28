@@ -314,7 +314,12 @@ public final class PiDialogService implements PiDialogs, Listener {
                 Session s = e.getValue();
                 if (s.refresh() == null || now - s.since() > REFRESH_LIMIT_MS) continue;
                 Player p = Bukkit.getPlayer(e.getKey());
-                if (p != null && p.isOnline()) s.refresh().accept(p);
+                if (p == null || !p.isOnline()) continue;
+                try {
+                    s.refresh().accept(p);
+                } catch (RuntimeException | LinkageError ex) {       // one player's screen must not freeze the others
+                    org.illustro.picore.utils.FaultLog.warn(plugin, "[PiDialogs] refresh", ex);
+                }
             }
         }, 20L, 20L);
     }

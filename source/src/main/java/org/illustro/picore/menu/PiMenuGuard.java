@@ -100,6 +100,53 @@ public class PiMenuGuard implements Listener {
         }
     }
 
+    static void clearSuppressedClose(Player player) {
+        SUPPRESSED_CLOSES.remove(player.getUniqueId());
+    }
+
+    /**
+     * PiCore is going down: its close listener no longer runs, so whatever players have put into a menu that hands
+     * deposits back is returned here, and those menus are closed (unguarded, their buttons could be taken as items).
+     */
+    public static void closeAllOnShutdown() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            try {
+                Inventory top = player.getOpenInventory().getTopInventory();
+                if (!(top.getHolder() instanceof PiMenuHolder holder)) continue;
+                PiMenu menu = holder.getMenu();
+                if (menu.hasDepositSlots()) {
+                    if (!menu.isReturnDepositsOnClose()) continue;   // the menu's owner decides what happens to them
+                    returnDeposits(player, top, deposits(menu, top));
+                }
+                player.closeInventory();
+                sweepPlayerInventory(player, "shutdown");
+            } catch (RuntimeException | LinkageError ex) {
+                Bukkit.getLogger().warning("[PiCore] Could not close the menu of " + player.getName() + ": " + ex);
+            }
+        }
+    }
+
+    private static Map<Integer, ItemStack> deposits(PiMenu menu, Inventory inv) {
+        Map<Integer, ItemStack> deposits = new HashMap<>();
+        for (int slot : menu.getDepositSlots()) {
+            ItemStack item = inv.getItem(slot);
+            if (item != null && item.getType() != Material.AIR && !isStamped(item)) {
+                deposits.put(slot, item);
+            }
+        }
+        return deposits;
+    }
+
+    private static void returnDeposits(Player player, Inventory inv, Map<Integer, ItemStack> deposits) {
+        for (Map.Entry<Integer, ItemStack> entry : deposits.entrySet()) {
+            inv.setItem(entry.getKey(), new ItemStack(Material.AIR));
+            var leftovers = player.getInventory().addItem(entry.getValue());
+            for (ItemStack leftover : leftovers.values()) {
+                player.getWorld().dropItemNaturally(player.getLocation(), leftover);
+            }
+        }
+    }
+
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     public void onMenuClick(InventoryClickEvent e) {
         if (!(e.getWhoClicked() instanceof Player player)) return;
@@ -265,26 +312,14 @@ public class PiMenuGuard implements Listener {
                 // Handle deposit slots save and return on close
                 if (menu.hasDepositSlots()) {
                     Inventory inv = e.getInventory();
-                    Map<Integer, ItemStack> deposits = new HashMap<>();
-                    for (int slot : menu.getDepositSlots()) {
-                        ItemStack item = inv.getItem(slot);
-                        if (item != null && item.getType() != Material.AIR && !isStamped(item)) {
-                            deposits.put(slot, item);
-                        }
-                    }
+                    Map<Integer, ItemStack> deposits = deposits(menu, inv);
 
                     if (menu.hasDepositSaveHandler()) {
                         menu.handleDepositSave(player, deposits);
                     }
 
                     if (menu.isReturnDepositsOnClose()) {
-                        for (Map.Entry<Integer, ItemStack> entry : deposits.entrySet()) {
-                            inv.setItem(entry.getKey(), new ItemStack(Material.AIR));
-                            var leftovers = player.getInventory().addItem(entry.getValue());
-                            for (ItemStack leftover : leftovers.values()) {
-                                player.getWorld().dropItemNaturally(player.getLocation(), leftover);
-                            }
-                        }
+                        returnDeposits(player, inv, deposits);
                     }
                 }
 

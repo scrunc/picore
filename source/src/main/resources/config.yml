@@ -44,7 +44,7 @@ packs:
     port: 0                # a free, publicly reachable TCP port of this server (0 = no built-in host)
     bind: "0.0.0.0"
     public-url: ""         # what players' clients download from, e.g. "http://1.2.3.4:25570"; blank = http://<server-ip>:<port>
-    threads: 2
+    threads: 8             # downloads at the same time (at least 8)
     max-pack-mb: 64        # story packs (PiTrials) can be 20+ MB
   prompt: ""               # line shown on the pack prompt; blank = none
   timeout-seconds: 45      # no answer from the client in this time = TIMEOUT

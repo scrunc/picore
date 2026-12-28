@@ -308,7 +308,7 @@ public final class DevicePromptService implements Listener {
         packetListener = new PacketListenerAbstract(PacketListenerPriority.NORMAL) {
             @Override
             public void onPacketReceive(PacketReceiveEvent event) {
-                if (event.getPacketType() != PacketType.Play.Client.INTERACT_ENTITY) return;
+                if (frameOwners.isEmpty() || event.getPacketType() != PacketType.Play.Client.INTERACT_ENTITY) return;
                 WrapperPlayClientInteractEntity pkt = new WrapperPlayClientInteractEntity(event);
                 UUID owner = frameOwners.get(pkt.getEntityId());
                 if (owner == null) return;

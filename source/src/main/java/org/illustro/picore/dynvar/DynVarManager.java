@@ -8,6 +8,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.scheduler.BukkitTask;
 import org.illustro.picore.PiCore;
+import org.illustro.picore.utils.SafeYaml;
 
 import java.io.*;
 import java.lang.reflect.Type;
@@ -37,6 +38,7 @@ public class DynVarManager {
     private final AtomicBoolean playerDataDirty = new AtomicBoolean(false);
     private final AtomicBoolean flushScheduled = new AtomicBoolean(false);
     private final Object fileWriteLock = new Object();
+    private String pendingConfig;                 // newest custom.yml content not on disk yet; guarded by fileWriteLock
 
     private File variablesFolder;
     private File playerDataFile;
@@ -77,6 +79,7 @@ public class DynVarManager {
         if (playerDataDirty.get()) {
             savePlayerData();
         }
+        flushPendingConfig();                 // or the changes still waiting for the writer would be read back out
         statics.clear();
         ladders.clear();
         templates.clear();
@@ -245,6 +248,7 @@ public class DynVarManager {
                 playerDataDirty.set(false);
             } catch (Exception ex) {
                 plugin.getLogger().log(Level.WARNING, "[PrimalVar] Failed to load player_vars.json", ex);
+                SafeYaml.keepBroken(playerDataFile, plugin.getLogger());   // the next save replaces it
             }
         }
     }
@@ -262,7 +266,7 @@ public class DynVarManager {
             Bukkit.getScheduler().runTaskLaterAsynchronously(plugin, () -> {
                 flushScheduled.set(false);
                 if (playerDataDirty.compareAndSet(true, false)) {
-                    writePlayerSnapshotToDisk(createPlayerSnapshot());
+                    writePlayerDataToDisk();
                 }
             }, 40L);
         }
@@ -273,7 +277,13 @@ public class DynVarManager {
      */
     public synchronized void savePlayerData() {
         playerDataDirty.set(false);
-        writePlayerSnapshotToDisk(createPlayerSnapshot());
+        writePlayerDataToDisk();
+    }
+
+    /** Writes everything still in memory. Called when PiCore is disabled. */
+    public void shutdown() {
+        savePlayerData();
+        flushPendingConfig();
     }
 
     private Map<String, Map<String, String>> createPlayerSnapshot() {
@@ -284,20 +294,23 @@ public class DynVarManager {
         return snapshot;
     }
 
-    private void writePlayerSnapshotToDisk(Map<String, Map<String, String>> snapshot) {
+    private void writePlayerDataToDisk() {
         if (playerDataFile == null) return;
         synchronized (fileWriteLock) {
+            Map<String, Map<String, String>> snapshot = createPlayerSnapshot();   // inside the lock: an older one can't land last
             File tempFile = new File(playerDataFile.getParentFile(), "player_vars.json.tmp");
             try (Writer writer = new OutputStreamWriter(new FileOutputStream(tempFile), StandardCharsets.UTF_8)) {
                 gson.toJson(snapshot, writer);
             } catch (Exception ex) {
                 plugin.getLogger().log(Level.WARNING, "[PrimalVar] Failed to write player_vars.json.tmp", ex);
+                playerDataDirty.set(true);
                 return;
             }
             try {
                 Files.move(tempFile.toPath(), playerDataFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException ex) {
                 plugin.getLogger().log(Level.WARNING, "[PrimalVar] Failed to finalize player_vars.json", ex);
+                playerDataDirty.set(true);
             }
         }
     }
@@ -311,7 +324,7 @@ public class DynVarManager {
             variablesFolder.mkdirs();
         }
         File customFile = new File(variablesFolder, "custom.yml");
-        YamlConfiguration cfg = customFile.exists() ? YamlConfiguration.loadConfiguration(customFile) : new YamlConfiguration();
+        YamlConfiguration cfg = SafeYaml.load(customFile, plugin.getLogger());
 
         // Statics
         ConfigurationSection staticsSec = cfg.isConfigurationSection("statics")
@@ -343,16 +356,23 @@ public class DynVarManager {
             }
         }
 
+        String yamlData = cfg.saveToString();
+        synchronized (fileWriteLock) {
+            pendingConfig = yamlData;
+        }
         if (plugin.isEnabled() && Bukkit.isPrimaryThread()) {
-            final String yamlData = cfg.saveToString();
-            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> writeCustomConfigFile(customFile, yamlData));
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, this::flushPendingConfig);
         } else {
-            writeCustomConfigFile(customFile, cfg.saveToString());
+            flushPendingConfig();
         }
     }
 
-    private void writeCustomConfigFile(File targetFile, String content) {
+    /** Writes the newest pending {@code custom.yml}, if there is one. Async tasks may run in any order; the content can't. */
+    private void flushPendingConfig() {
         synchronized (fileWriteLock) {
+            String content = pendingConfig;
+            if (content == null || variablesFolder == null) return;
+            File targetFile = new File(variablesFolder, "custom.yml");
             File tempFile = new File(targetFile.getParentFile(), targetFile.getName() + ".tmp");
             try (Writer writer = new OutputStreamWriter(new FileOutputStream(tempFile), StandardCharsets.UTF_8)) {
                 writer.write(content);
@@ -362,6 +382,7 @@ public class DynVarManager {
             }
             try {
                 Files.move(tempFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                pendingConfig = null;
             } catch (IOException ex) {
                 plugin.getLogger().log(Level.WARNING, "[PrimalVar] Failed to finalize " + targetFile.getName(), ex);
             }
@@ -478,7 +499,7 @@ public class DynVarManager {
         return out;
     }
 
-    public boolean mathPlayerValue(UUID uuid, String name, String op, double operand, Double min, Double max) {
+    public synchronized boolean mathPlayerValue(UUID uuid, String name, String op, double operand, Double min, Double max) {
         if (uuid == null || name == null || op == null) return false;
         String currentStr = getPlayerValue(uuid, name);
         double current;

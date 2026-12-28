@@ -201,7 +201,13 @@ public final class PiCinematicService implements PiCinematic, Listener {
         Playback pb = new Playback(shot, onEnd);
         running.add(pb);
         for (Player p : viewers) if (p.isOnline()) pb.add(p);           // any world: they're brought there and back
-        pb.begin();
+        try {
+            pb.begin();
+        } catch (RuntimeException ex) {                 // e.g. the start world is gone: don't keep the viewers in it
+            plugin.getLogger().log(java.util.logging.Level.WARNING, "[PiCinematic] could not start - viewers put back", ex);
+            pb.running = true;
+            pb.stop();
+        }
         return pb;
     }
 

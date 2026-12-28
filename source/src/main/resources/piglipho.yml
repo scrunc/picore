@@ -1,0 +1,76 @@
+# =============================================================================
+#  PiGlipho — Packless Minecraft 1.21.9+ Sprite & Placeholder Encaser Engine
+# =============================================================================
+#  Zero resource pack! Renders 8x8 Mojang player-head textures (<head_texture:...>)
+#  as sprited text, tinted gradients, live animations, HUD icons, progress bars,
+#  and reusable Placeholder Encasers — works in TAB v6.2+ AND all PiCore plugins.
+#
+#  Placeholder syntax (%piglipho_...%):
+#    %piglipho_pixeledge%                              -> plain white sprited text
+#    %piglipho_#ffffff:#bbbbbb_:bd:Pixeledge%          -> gradient + inline :bd: flag
+#    %piglipho_~wave_$soulfire_:flag:{player_name}%    -> animated wave + per-player flag + player name
+#    %piglipho_~glint:120_@quartz_$gold_:crown:OWNER%  -> custom speed + font + palette + icon
+#    %piglipho_icon:bd%                                -> standalone icon (non-text)
+#    %piglipho_head:#35E0D0:<hash_or_base64>%          -> raw tinted head texture
+#    %piglipho_anim:globe_spin%                        -> standalone animated sprite
+#    %piglipho_bar:{player_health}:20:heart:heart_empty:10% -> 10-icon sprite bar
+#    %piglipho_icon:item/diamond_sword%                -> any vanilla sprite (/piglipho browse)
+#    %piglipho_hearts:{player_health}:20%              -> real HUD hearts (also food:, armor:, air:)
+#    %piglipho_meter:{player_health}:20:12:$hp%        -> smooth gradient bar
+#    %piglipho_cycle:3000:$gold_A|$cyber_B%            -> rotating text
+#    %piglipho_:joy: {player_name} :gold/15:%          -> emojis, number icons (/piglipho emojis)
+#    %piglipho_@gold_LEVEL 42%                         -> coloured fonts (/piglipho fonts)
+#    %piglipho_line:16:cane_red,cane_white:200%        -> running divider
+#    %piglipho_e:customname_1_vip%                     -> call a named encaser below
+#    %piglipho_e:vip_wrap:{player_name}%               -> parameterized encaser ({0}, {1}...)
+# =============================================================================
+
+settings:
+  default-font: white
+  default-flag: globe
+  default-interval-ms: 150
+  # Icons players may pick with /piglipho flag besides the country flags
+  extra-flags: []
+
+# Reusable Placeholder Encasers — define once here, call anywhere with %piglipho_e:<id>%
+# (or shorthand %piglipho_<id>%). Supports nested {papi} placeholders and {0}/{1} arguments!
+encasers:
+  customname_1_vip: "%piglipho_~wave_$gold_:crown:{player_name}%"
+  customname_2_soul: "%piglipho_~wave_$soulfire_:flag:{player_name}%"
+  hud_hearts: "%piglipho_hearts:{player_health}:20%"
+  hud_meter: "%piglipho_meter:{player_health}:20:12:$hp%"
+  divider_candy: "%piglipho_line:16:cane_red,cane_white:200%"
+  divider_pastel: "%piglipho_line:12:pastel_blue,pastel_green,pastel_orange,pastel_pink,pastel_purple,pastel_yellow%"
+  title_comet: "%piglipho_~comet:100_$galaxy_+glow_:netherstar:{0}%"
+  hud_globe: "%piglipho_anim:globe_spin%"
+
+  # Parameterized encasers: call with %piglipho_e:vip_wrap:Pixeledge% or %piglipho_e:vip_wrap:{player_name}%
+  vip_wrap: "%piglipho_~wave_$gold_:crown:{0}%"
+  bd_wrap: "%piglipho_#ffffff:#bbbbbb_:bd:{0}%"
+
+  # Group-aware encaser — ONE placeholder (%piglipho_e:rank_badge%) handles every rank!
+  rank_badge:
+    by-group:
+      owner: "%piglipho_~glint_$gold_:crown:OWNER%"
+      gamemaster: "%piglipho_~wave_$rainbow_:star:GAMEMASTER%"
+      vip: "%piglipho_~wave_$soulfire_:diamond:VIP%"
+      default: "%piglipho_icon:flag%"
+
+# Add your own custom :icon: entries (vanilla sprite path like item/diamond, Mojang texture hash, full URL, or Base64)
+icons: {}
+  # my_logo: "4595587d745a174cd20f1af5233e46a4249437f39d16e466fd3e3f822867d189"
+
+# Add your own custom standalone animated sprites (%piglipho_anim:<id>%)
+animations: {}
+  # my_spinner:
+  #   interval-ms: 200
+  #   frames:
+  #     - "d9753a9562218b5e03e7d4f93d2071fb7ff4d5dc98b98b001f5dd08421535863"
+  #     - "b0aca013178a9f47913e894d3d0bfd4b0b66120825b9aab8a4d7d9bf0245abf"
+
+# Add your own custom $palette shortcuts
+palettes: {}
+  # brand: ["#35E0D0", "#4FA8E8", "#8B5CF6"]
+
+# Add or override character hashes in custom @font sets
+fonts: {}

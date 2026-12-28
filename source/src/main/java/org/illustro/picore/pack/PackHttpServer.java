@@ -14,7 +14,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 
@@ -25,6 +27,8 @@ import java.util.logging.Logger;
  */
 final class PackHttpServer {
 
+    /** A thread is busy for one client's whole download, so a few slow ones must not make everybody else time out. */
+    private static final int MIN_THREADS = 8;
     private static final int STREAM_BUFFER_BYTES = 16 * 1024;
 
     private final Logger log;
@@ -39,11 +43,14 @@ final class PackHttpServer {
         try {
             server = HttpServer.create(new InetSocketAddress(bind == null || bind.isBlank() ? "0.0.0.0" : bind, port), 16);
             AtomicInteger n = new AtomicInteger();
-            pool = Executors.newFixedThreadPool(Math.max(1, threads), r -> {
+            int size = Math.max(MIN_THREADS, threads);
+            ThreadPoolExecutor workers = new ThreadPoolExecutor(size, size, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
                 Thread t = new Thread(r, "PiCore-PackHttp-" + n.incrementAndGet());
                 t.setDaemon(true);
                 return t;
             });
+            workers.allowCoreThreadTimeOut(true);        // idle: no threads at all
+            pool = workers;
             server.setExecutor(pool);
             server.createContext("/p/", this::handle);
             server.start();

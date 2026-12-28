@@ -70,13 +70,9 @@ public final class PiPrompt {
         register(plugin);
 
         if (Bukkit.isPrimaryThread()) {
-            PiMenuGuard.suppressNextClose(player);
-            player.closeInventory();
+            closeQuietly(player);
         } else {
-            Bukkit.getScheduler().runTask(plugin, () -> {
-                PiMenuGuard.suppressNextClose(player);
-                player.closeInventory();
-            });
+            Bukkit.getScheduler().runTask(plugin, () -> closeQuietly(player));
         }
 
         PENDING.put(player.getUniqueId(), new PendingPrompt(plugin, promptTitle, onConfirm, onCancel, 60));
@@ -89,6 +85,16 @@ public final class PiPrompt {
         }
         player.sendMessage(ChatColor.GRAY + "Type your new value in chat, or type " + ChatColor.RED + "cancel" + ChatColor.GRAY + " to abort.");
         player.sendMessage(ChatColor.DARK_GRAY + "▪" + ChatColor.STRIKETHROUGH + "----------------------------------------" + ChatColor.DARK_GRAY + "▪");
+    }
+
+    /** Closes the open menu without running its close handler. With no menu open the flag must not outlive this call. */
+    private static void closeQuietly(Player player) {
+        PiMenuGuard.suppressNextClose(player);
+        try {
+            player.closeInventory();
+        } finally {
+            PiMenuGuard.clearSuppressedClose(player);
+        }
     }
 
     public static void number(
@@ -195,7 +201,9 @@ public final class PiPrompt {
             multiplier = 1_000_000_000_000.0;
             clean = clean.substring(0, clean.length() - 1).trim();
         }
-        return Double.parseDouble(clean) * multiplier;
+        double value = Double.parseDouble(clean) * multiplier;
+        if (!Double.isFinite(value)) throw new NumberFormatException("Not a number: " + s);   // "NaN" passes every min/max check
+        return value;
     }
 
     public static boolean isAwaiting(Player player) {

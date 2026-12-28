@@ -118,7 +118,8 @@ public final class PacketDisplay {
 
     public int entityId() { return entityId; }
     public Location origin() { return origin.clone(); }
-    public World world() { return origin.getWorld(); }
+    /** Null when the display's world has been unloaded ({@code Location.getWorld()} throws then). */
+    public World world() { return origin.isWorldLoaded() ? origin.getWorld() : null; }
     public double originX() { return origin.getX() + bakeX; }
     public double originY() { return origin.getY() + bakeY; }
     public double originZ() { return origin.getZ() + bakeZ; }
@@ -192,7 +193,7 @@ public final class PacketDisplay {
 
     void setOrigin(Location next, boolean markTeleportDirty) {
         if (next == null || next.getWorld() == null) return;
-        if (origin.getWorld() == next.getWorld()
+        if (world() == next.getWorld()
                 && Math.abs(origin.getX() - next.getX()) < 1e-5
                 && Math.abs(origin.getY() - next.getY()) < 1e-5
                 && Math.abs(origin.getZ() - next.getZ()) < 1e-5) {
@@ -223,7 +224,16 @@ public final class PacketDisplay {
     }
 
     public PacketDisplay viewerFilter(Predicate<Player> filter) { this.viewerFilter = filter; return this; }
-    public boolean canSee(Player viewer) { return viewerFilter == null || viewerFilter.test(viewer); }
+    /** A filter that throws hides the display from that viewer - it must not stop tracking for everyone else. */
+    public boolean canSee(Player viewer) {
+        if (viewerFilter == null) return true;
+        try {
+            return viewerFilter.test(viewer);
+        } catch (RuntimeException | LinkageError ex) {
+            org.illustro.picore.utils.FaultLog.warn(org.illustro.picore.PiCore.getInstance(), "[PiModels] viewer filter", ex);
+            return false;
+        }
+    }
 
     public PacketDisplay tag(Object tag) { this.tag = tag; return this; }
     public Object tag() { return tag; }

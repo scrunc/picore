@@ -229,7 +229,7 @@ public final class PiCoreBootstrap {
     }
 
     private static boolean finalizeDownload(File tempFile, File targetFile) {
-        if (!tempFile.exists() || tempFile.length() < 1024) {
+        if (!tempFile.exists() || tempFile.length() < 1024 || !isPluginJar(tempFile)) {
             tempFile.delete();
             return false;
         }
@@ -237,6 +237,15 @@ public final class PiCoreBootstrap {
             Files.move(tempFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
             return targetFile.exists() && targetFile.length() > 0;
         } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** A cut-off download has no readable zip directory; an error page is no zip at all. Neither may replace a jar. */
+    static boolean isPluginJar(File file) {
+        try (java.util.jar.JarFile jar = new java.util.jar.JarFile(file)) {
+            return jar.getEntry("plugin.yml") != null;
+        } catch (IOException | RuntimeException e) {
             return false;
         }
     }

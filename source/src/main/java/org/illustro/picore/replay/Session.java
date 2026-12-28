@@ -210,8 +210,12 @@ public final class Session implements Recs.Ctx {
             for (Recs.Rec rec : batch) {
                 long t = Math.max(rec.t(), lastT);
                 if (seg == null || t - segStartT >= segmentMs) roll(t);
-                write(rec, t);
-                mirror.apply(rec);
+                try {
+                    write(rec, t);
+                    mirror.apply(rec);
+                } catch (RuntimeException bad) {             // encoded into a buffer first: skipping one record leaves the file intact
+                    dropped.incrementAndGet();
+                }
             }
             seg.flush();   // gzip SYNC_FLUSH: everything so far is decodable by a reader
             if (paletteOut != null) paletteOut.flush();

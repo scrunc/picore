@@ -175,7 +175,11 @@ public final class RecordingService {
         outRoutes = Map.of();
         List<Session> all = new ArrayList<>(active.values());
         active.clear();
-        writer.execute(() -> { for (Session s : all) s.close(); });
+        writer.execute(() -> {
+            for (Session s : all) {
+                try { s.close(); } catch (Throwable t) { plugin.getLogger().warning("Spy: closing " + s.name + " failed: " + t); }
+            }
+        });
         writer.shutdown();
         try {
             if (!writer.awaitTermination(15, TimeUnit.SECONDS)) plugin.getLogger().warning("Spy: writer did not finish in 15s.");
